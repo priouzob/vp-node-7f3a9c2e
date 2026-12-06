@@ -1,0 +1,85 @@
+build:
+  maxIssues: 0
+
+config:
+  validation: true
+  warningsAsErrors: true
+
+complexity:
+  LongMethod:
+    active: true
+    threshold: 220
+    ignoreAnnotated: ['Composable']
+  CyclomaticComplexMethod:
+    active: true
+    threshold: 60
+    ignoreAnnotated: ['Composable']
+  CognitiveComplexMethod:
+    active: true
+    threshold: 90
+    ignoreAnnotated: ['Composable']
+  ComplexCondition:
+    active: true
+    threshold: 5
+  NestedBlockDepth:
+    active: true
+    threshold: 5
+  LargeClass:
+    active: true
+    threshold: 1000
+  TooManyFunctions:
+    active: true
+    thresholdInFiles: 40
+    thresholdInClasses: 65
+    thresholdInInterfaces: 40
+    ignoreAnnotated: ['Composable']
+  LongParameterList:
+    active: true
+    functionThreshold: 14
+    constructorThreshold: 18
+    ignoreAnnotated: ['Composable']
+
+coroutines:
+  GlobalCoroutineUsage:
+    active: true
+  RedundantSuspendModifier:
+    active: true
+
+potential-bugs:
+  active: true
+
+style:
+  MagicNumber:
+    active: false
+  MaxLineLength:
+    active: false
+  ForbiddenComment:
+    active: true
+    comments: ["TODO:", "FIXME:", "XXX:"]
+  UnusedPrivateMember:
+    active: true
+    ignoreAnnotated: ['Preview']
+  LoopWithTooManyJumpStatements:
+    active: false
+  ReturnCount:
+    active: true
+    max: 6
+
+naming:
+  active: true
+  FunctionNaming:
+    active: true
+    functionPattern: "[a-z][a-zA-Z0-9]*"
+    ignoreAnnotated: ['Composable', 'Test']
+  ClassNaming:
+    active: true
+    classPattern: "[A-Z][a-zA-Z0-9]*"
+  VariableNaming:
+    active: true
+    variablePattern: "[a-z_][a-zA-Z0-9]*"
+
+exceptions:
+  TooGenericExceptionCaught:
+    active: false
+  SwallowedException:
+    active: false

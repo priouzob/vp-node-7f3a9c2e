@@ -1,0 +1,229 @@
+package com.vitalpulse.app.data.local
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import com.vitalpulse.app.BuildConfig
+import com.vitalpulse.app.domain.model.HealthDailyActivity
+import com.vitalpulse.app.domain.model.ReminderSettings
+import com.vitalpulse.app.domain.model.UpdateConfig
+import java.time.LocalDate
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class SecureUpdaterConfigStore @Inject constructor(
+    @ApplicationContext context: Context
+) {
+    private val prefs: SharedPreferences = createEncryptedPrefs(context)
+
+    private val _config = MutableStateFlow(readConfig())
+    val config: StateFlow<UpdateConfig> = _config.asStateFlow()
+
+    private val _reminderSettings = MutableStateFlow(readReminderSettings())
+    val reminderSettings: StateFlow<ReminderSettings> = _reminderSettings.asStateFlow()
+
+    private val _healthActivity = MutableStateFlow(readHealthActivity())
+    val healthActivity: StateFlow<HealthDailyActivity> = _healthActivity.asStateFlow()
+
+    fun recordHealthActivity(activity: HealthDailyActivity, epochDay: Long = LocalDate.now().toEpochDay()) {
+        prefs.edit()
+            .putLong(KEY_HEALTH_EPOCH_DAY, epochDay)
+            .putLong(KEY_HEALTH_STEPS, activity.steps.coerceAtLeast(0L))
+            .putInt(KEY_HEALTH_ACTIVE_KCAL, activity.activeKcal.coerceAtLeast(0))
+            .putLong(KEY_HEALTH_LAST_SYNC_MS, activity.lastSyncMillis)
+            .putBoolean(KEY_HEALTH_SDK_AVAIL, activity.sdkAvailable)
+            .putBoolean(KEY_HEALTH_PERMS_GRANTED, activity.permissionsGranted)
+            .apply()
+        _healthActivity.value = activity
+    }
+
+    fun getPatToken(): String {
+        val stored = prefs.getString(KEY_PAT_TOKEN, null)?.trim().orEmpty()
+        if (stored.isNotBlank()) return stored
+        return BuildConfig.BUNDLED_UPDATER_TOKEN.trim()
+    }
+
+    fun saveConfig(
+        repoOwner: String,
+        repoName: String,
+        isPrivateRepo: Boolean,
+        patToken: String?,
+        autoCheckOnStartup: Boolean,
+        autoDownloadOnWifi: Boolean,
+        checkIntervalHours: Int
+    ) {
+        val editor = prefs.edit()
+            .putString(KEY_REPO_OWNER, repoOwner.trim())
+            .putString(KEY_REPO_NAME, repoName.trim())
+            .putBoolean(KEY_IS_PRIVATE, isPrivateRepo)
+            .putBoolean(KEY_AUTO_CHECK, autoCheckOnStartup)
+            .putBoolean(KEY_AUTO_DOWNLOAD_WIFI, autoDownloadOnWifi)
+            .putInt(KEY_CHECK_INTERVAL_H, checkIntervalHours.coerceIn(1, 72))
+
+        if (patToken != null) {
+            if (patToken.isBlank()) {
+                editor.remove(KEY_PAT_TOKEN)
+            } else {
+                editor.putString(KEY_PAT_TOKEN, patToken.trim())
+            }
+        }
+        editor.apply()
+        _config.value = readConfig()
+    }
+
+    fun saveReminderSettings(settings: ReminderSettings) {
+        prefs.edit()
+            .putBoolean(KEY_REM_HYDRATION_EN, settings.hydrationRemindersEnabled)
+            .putInt(KEY_REM_HYDRATION_START, settings.hydrationStartHour.coerceIn(5, 20))
+            .putInt(KEY_REM_HYDRATION_END, settings.hydrationEndHour.coerceIn(6, 23))
+            .putInt(KEY_REM_HYDRATION_INT, settings.hydrationIntervalHours.coerceIn(1, 8))
+            .putBoolean(KEY_REM_EVENING_EN, settings.eveningWrapUpEnabled)
+            .putInt(KEY_REM_EVENING_HOUR, settings.eveningWrapUpHour.coerceIn(16, 23))
+            .apply()
+        _reminderSettings.value = readReminderSettings()
+    }
+
+    fun getLastHydrationNotifMillis(): Long = prefs.getLong(KEY_REM_LAST_HYDRATION_MS, 0L)
+
+    fun recordHydrationNotifMillis(millis: Long) {
+        prefs.edit().putLong(KEY_REM_LAST_HYDRATION_MS, millis).apply()
+    }
+
+    fun getLastEveningNotifEpochDay(): Long = prefs.getLong(KEY_REM_LAST_EVENING_DAY, -1L)
+
+    fun recordEveningNotifEpochDay(epochDay: Long) {
+        prefs.edit().putLong(KEY_REM_LAST_EVENING_DAY, epochDay).apply()
+    }
+
+    fun clearPatToken() {
+        prefs.edit().remove(KEY_PAT_TOKEN).apply()
+        _config.value = readConfig()
+    }
+
+    fun recordCheckResult(remoteVersionCode: Int?, remoteTag: String?) {
+        val now = System.currentTimeMillis()
+        prefs.edit()
+            .putLong(KEY_LAST_CHECK, now)
+            .apply {
+                if (remoteVersionCode != null) putInt(KEY_LAST_REMOTE_VC, remoteVersionCode)
+                if (remoteTag != null) putString(KEY_LAST_REMOTE_TAG, remoteTag)
+            }
+            .apply()
+        _config.update {
+            it.copy(
+                lastCheckMillis = now,
+                lastKnownRemoteVersionCode = remoteVersionCode ?: it.lastKnownRemoteVersionCode,
+                lastKnownRemoteTag = remoteTag ?: it.lastKnownRemoteTag
+            )
+        }
+    }
+
+    fun recordCatalogSync() {
+        val now = System.currentTimeMillis()
+        prefs.edit().putLong(KEY_LAST_CATALOG_SYNC, now).apply()
+        _config.update { it.copy(lastCatalogSyncMillis = now) }
+    }
+
+    private fun readConfig(): UpdateConfig {
+        val owner = prefs.getString(KEY_REPO_OWNER, null)
+            ?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_REPO_OWNER
+        val repo = prefs.getString(KEY_REPO_NAME, null)
+            ?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_REPO_NAME
+        val isPrivate = if (prefs.contains(KEY_IS_PRIVATE)) {
+            prefs.getBoolean(KEY_IS_PRIVATE, true)
+        } else {
+            BuildConfig.DEFAULT_REPO_PRIVATE
+        }
+        val storedPat = prefs.getString(KEY_PAT_TOKEN, null).orEmpty()
+        val hasToken = storedPat.isNotBlank() || BuildConfig.BUNDLED_UPDATER_TOKEN.isNotBlank()
+        val lastVc = if (prefs.contains(KEY_LAST_REMOTE_VC)) prefs.getInt(KEY_LAST_REMOTE_VC, 0) else null
+
+        return UpdateConfig(
+            repoOwner = owner,
+            repoName = repo,
+            isPrivateRepo = isPrivate,
+            hasPatToken = hasToken,
+            autoCheckOnStartup = prefs.getBoolean(KEY_AUTO_CHECK, true),
+            autoDownloadOnWifi = prefs.getBoolean(KEY_AUTO_DOWNLOAD_WIFI, false),
+            checkIntervalHours = prefs.getInt(KEY_CHECK_INTERVAL_H, 6),
+            lastCheckMillis = prefs.getLong(KEY_LAST_CHECK, 0L),
+            lastKnownRemoteVersionCode = lastVc,
+            lastKnownRemoteTag = prefs.getString(KEY_LAST_REMOTE_TAG, null),
+            lastCatalogSyncMillis = prefs.getLong(KEY_LAST_CATALOG_SYNC, 0L)
+        )
+    }
+
+    private fun readReminderSettings(): ReminderSettings = ReminderSettings(
+        hydrationRemindersEnabled = prefs.getBoolean(KEY_REM_HYDRATION_EN, false),
+        hydrationStartHour = prefs.getInt(KEY_REM_HYDRATION_START, 9),
+        hydrationEndHour = prefs.getInt(KEY_REM_HYDRATION_END, 21),
+        hydrationIntervalHours = prefs.getInt(KEY_REM_HYDRATION_INT, 2),
+        eveningWrapUpEnabled = prefs.getBoolean(KEY_REM_EVENING_EN, false),
+        eveningWrapUpHour = prefs.getInt(KEY_REM_EVENING_HOUR, 20)
+    )
+
+    private fun readHealthActivity(): HealthDailyActivity {
+        val todayEpoch = LocalDate.now().toEpochDay()
+        val savedEpoch = prefs.getLong(KEY_HEALTH_EPOCH_DAY, -1L)
+        val sameDay = savedEpoch == todayEpoch
+        return HealthDailyActivity(
+            steps = if (sameDay) prefs.getLong(KEY_HEALTH_STEPS, 0L) else 0L,
+            activeKcal = if (sameDay) prefs.getInt(KEY_HEALTH_ACTIVE_KCAL, 0) else 0,
+            lastSyncMillis = if (sameDay) prefs.getLong(KEY_HEALTH_LAST_SYNC_MS, 0L) else 0L,
+            sdkAvailable = prefs.getBoolean(KEY_HEALTH_SDK_AVAIL, false),
+            permissionsGranted = prefs.getBoolean(KEY_HEALTH_PERMS_GRANTED, false)
+        )
+    }
+
+    private fun createEncryptedPrefs(context: Context): SharedPreferences {
+        return runCatching {
+            val masterKey = MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                context,
+                "vitalpulse_updater_secure_prefs",
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        }.getOrElse {
+            context.getSharedPreferences("vitalpulse_updater_fallback_prefs", Context.MODE_PRIVATE)
+        }
+    }
+
+    companion object {
+        private const val KEY_REPO_OWNER = "repo_owner"
+        private const val KEY_REPO_NAME = "repo_name"
+        private const val KEY_IS_PRIVATE = "is_private"
+        private const val KEY_PAT_TOKEN = "pat_token"
+        private const val KEY_AUTO_CHECK = "auto_check"
+        private const val KEY_AUTO_DOWNLOAD_WIFI = "auto_download_wifi"
+        private const val KEY_CHECK_INTERVAL_H = "check_interval_h"
+        private const val KEY_LAST_CHECK = "last_check"
+        private const val KEY_LAST_REMOTE_VC = "last_remote_vc"
+        private const val KEY_LAST_REMOTE_TAG = "last_remote_tag"
+        private const val KEY_LAST_CATALOG_SYNC = "last_catalog_sync"
+        private const val KEY_REM_HYDRATION_EN = "rem_hydration_en"
+        private const val KEY_REM_HYDRATION_START = "rem_hydration_start"
+        private const val KEY_REM_HYDRATION_END = "rem_hydration_end"
+        private const val KEY_REM_HYDRATION_INT = "rem_hydration_int"
+        private const val KEY_REM_EVENING_EN = "rem_evening_en"
+        private const val KEY_REM_EVENING_HOUR = "rem_evening_hour"
+        private const val KEY_REM_LAST_HYDRATION_MS = "rem_last_hydration_ms"
+        private const val KEY_REM_LAST_EVENING_DAY = "rem_last_evening_day"
+        private const val KEY_HEALTH_EPOCH_DAY = "health_epoch_day"
+        private const val KEY_HEALTH_STEPS = "health_steps"
+        private const val KEY_HEALTH_ACTIVE_KCAL = "health_active_kcal"
+        private const val KEY_HEALTH_LAST_SYNC_MS = "health_last_sync_ms"
+        private const val KEY_HEALTH_SDK_AVAIL = "health_sdk_avail"
+        private const val KEY_HEALTH_PERMS_GRANTED = "health_perms_granted"
+    }
+}

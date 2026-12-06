@@ -1,0 +1,654 @@
+[
+  {
+    "externalKey": "eau_plate_cristaline",
+    "name": "Eau minérale plate",
+    "brand": "Cristaline / Evian",
+    "category": "BOISSON",
+    "isLiquid": true,
+    "defaultServingName": "1 verre (25 cl)",
+    "defaultServingAmount": 250.0,
+    "hydrationContributionFactor": 1.0,
+    "per100": { "kcal": 0, "proteinG": 0, "carbsG": 0, "sugarsG": 0, "fatsG": 0, "saturatedFatsG": 0, "fiberG": 0, "saltG": 0, "calciumMg": 8, "ironMg": 0, "vitaminCMg": 0, "potassiumMg": 0 }
+  },
+  {
+    "externalKey": "eau_gazeuse_perrier",
+    "name": "Eau gazeuse",
+    "brand": "Perrier / Badoit",
+    "category": "BOISSON",
+    "isLiquid": true,
+    "defaultServingName": "1 bouteille (33 cl)",
+    "defaultServingAmount": 330.0,
+    "hydrationContributionFactor": 1.0,
+    "per100": { "kcal": 0, "proteinG": 0, "carbsG": 0, "sugarsG": 0, "fatsG": 0, "saturatedFatsG": 0, "fiberG": 0, "saltG": 0.01, "calciumMg": 15, "ironMg": 0, "vitaminCMg": 0, "potassiumMg": 0 }
+  },
+  {
+    "externalKey": "lait_demi_ecreme_lactel",
+    "name": "Lait demi-écrémé UHT",
+    "brand": "Lactel / Candia",
+    "category": "LAITIER",
+    "isLiquid": true,
+    "defaultServingName": "1 grand verre / bol (30 cl)",
+    "defaultServingAmount": 300.0,
+    "hydrationContributionFactor": 0.88,
+    "per100": { "kcal": 47, "proteinG": 3.3, "carbsG": 4.8, "sugarsG": 4.8, "fatsG": 1.6, "saturatedFatsG": 1.0, "fiberG": 0, "saltG": 0.12, "calciumMg": 120, "ironMg": 0.03, "vitaminCMg": 0.5, "potassiumMg": 150 }
+  },
+  {
+    "externalKey": "lait_entier_candia",
+    "name": "Lait entier UHT",
+    "brand": "Candia / Lactel",
+    "category": "LAITIER",
+    "isLiquid": true,
+    "defaultServingName": "1 bol (30 cl)",
+    "defaultServingAmount": 300.0,
+    "hydrationContributionFactor": 0.87,
+    "per100": { "kcal": 64, "proteinG": 3.2, "carbsG": 4.7, "sugarsG": 4.7, "fatsG": 3.6, "saturatedFatsG": 2.3, "fiberG": 0, "saltG": 0.12, "calciumMg": 118, "ironMg": 0.03, "vitaminCMg": 0.5, "potassiumMg": 145 }
+  },
+  {
+    "externalKey": "lait_ecreme_lactel",
+    "name": "Lait écrémé UHT",
+    "brand": "Lactel",
+    "category": "LAITIER",
+    "isLiquid": true,
+    "defaultServingName": "1 bol (30 cl)",
+    "defaultServingAmount": 300.0,
+    "hydrationContributionFactor": 0.90,
+    "per100": { "kcal": 34, "proteinG": 3.4, "carbsG": 4.9, "sugarsG": 4.9, "fatsG": 0.2, "saturatedFatsG": 0.1, "fiberG": 0, "saltG": 0.12, "calciumMg": 122, "ironMg": 0.03, "vitaminCMg": 0.5, "potassiumMg": 155 }
+  },
+  {
+    "externalKey": "lait_soja_bjorg",
+    "name": "Boisson Soja Nature sans sucres",
+    "brand": "Bjorg / Alpro",
+    "category": "BOISSON",
+    "isLiquid": true,
+    "defaultServingName": "1 verre (25 cl)",
+    "defaultServingAmount": 250.0,
+    "hydrationContributionFactor": 0.89,
+    "per100": { "kcal": 37, "proteinG": 3.6, "carbsG": 0.6, "sugarsG": 0.4, "fatsG": 2.1, "saturatedFatsG": 0.3, "fiberG": 0.6, "saltG": 0.05, "calciumMg": 120, "ironMg": 0.4, "vitaminCMg": 0, "potassiumMg": 130 }
+  },
+  {
+    "externalKey": "lait_avoine_oatly",
+    "name": "Boisson avoine Barista",
+    "brand": "Oatly / Bjorg",
+    "category": "BOISSON",
+    "isLiquid": true,
+    "defaultServingName": "1 verre (25 cl)",
+    "defaultServingAmount": 250.0,
+    "hydrationContributionFactor": 0.85,
+    "per100": { "kcal": 61, "proteinG": 1.1, "carbsG": 7.1, "sugarsG": 3.4, "fatsG": 3.0, "saturatedFatsG": 0.3, "fiberG": 0.8, "saltG": 0.1, "calciumMg": 120, "ironMg": 0.2, "vitaminCMg": 0, "potassiumMg": 55 }
+  },
+  {
+    "externalKey": "jus_orange_tropicana",
+    "name": "Pur jus d'orange sans pulpe",
+    "brand": "Tropicana / Joker",
+    "category": "BOISSON",
+    "isLiquid": true,
+    "defaultServingName": "1 verre (20 cl)",
+    "defaultServingAmount": 200.0,
+    "hydrationContributionFactor": 0.85,
+    "per100": { "kcal": 44, "proteinG": 0.7, "carbsG": 9.8, "sugarsG": 8.9, "fatsG": 0.1, "saturatedFatsG": 0, "fiberG": 0.2, "saltG": 0.01, "calciumMg": 11, "ironMg": 0.2, "vitaminCMg": 38, "potassiumMg": 180 }
+  },
+  {
+    "externalKey": "cafe_noir",
+    "name": "Café noir / Expresso",
+    "brand": "Générique",
+    "category": "BOISSON",
+    "isLiquid": true,
+    "defaultServingName": "1 tasse (15 cl)",
+    "defaultServingAmount": 150.0,
+    "hydrationContributionFactor": 0.90,
+    "per100": { "kcal": 2, "proteinG": 0.1, "carbsG": 0.1, "sugarsG": 0, "fatsG": 0, "saturatedFatsG": 0, "fiberG": 0, "saltG": 0, "calciumMg": 2, "ironMg": 0.02, "vitaminCMg": 0, "potassiumMg": 49 }
+  },
+  {
+    "externalKey": "the_vert_infusion",
+    "name": "Thé vert / Infusion sans sucre",
+    "brand": "Lipton / Kusmi",
+    "category": "BOISSON",
+    "isLiquid": true,
+    "defaultServingName": "1 mug (25 cl)",
+    "defaultServingAmount": 250.0,
+    "hydrationContributionFactor": 0.98,
+    "per100": { "kcal": 1, "proteinG": 0, "carbsG": 0.1, "sugarsG": 0, "fatsG": 0, "saturatedFatsG": 0, "fiberG": 0, "saltG": 0, "calciumMg": 0, "ironMg": 0, "vitaminCMg": 0, "potassiumMg": 15 }
+  },
+  {
+    "externalKey": "coca_zero",
+    "name": "Cola sans sucres",
+    "brand": "Coca-Cola Zero",
+    "category": "BOISSON",
+    "isLiquid": true,
+    "defaultServingName": "1 canette (33 cl)",
+    "defaultServingAmount": 330.0,
+    "hydrationContributionFactor": 0.95,
+    "per100": { "kcal": 0.3, "proteinG": 0, "carbsG": 0, "sugarsG": 0, "fatsG": 0, "saturatedFatsG": 0, "fiberG": 0, "saltG": 0.02, "calciumMg": 0, "ironMg": 0, "vitaminCMg": 0, "potassiumMg": 0 }
+  },
+  {
+    "externalKey": "croque_monsieur_herta",
+    "name": "Croque-Monsieur Jambon & Emmental",
+    "brand": "Herta",
+    "category": "PLAT_PREPARE",
+    "isLiquid": false,
+    "defaultServingName": "1 croque-monsieur (95 g)",
+    "defaultServingAmount": 95.0,
+    "per100": { "kcal": 264, "proteinG": 14.2, "carbsG": 19.0, "sugarsG": 2.4, "fatsG": 14.5, "saturatedFatsG": 6.8, "fiberG": 1.3, "saltG": 1.25, "calciumMg": 165, "ironMg": 0.9, "vitaminCMg": 0, "potassiumMg": 150 }
+  },
+  {
+    "externalKey": "croque_monsieur_fleury_michon",
+    "name": "Croque-Monsieur Jambon Emmental",
+    "brand": "Fleury Michon",
+    "category": "PLAT_PREPARE",
+    "isLiquid": false,
+    "defaultServingName": "1 croque-monsieur (100 g)",
+    "defaultServingAmount": 100.0,
+    "per100": { "kcal": 248, "proteinG": 13.5, "carbsG": 20.5, "sugarsG": 2.6, "fatsG": 12.1, "saturatedFatsG": 5.4, "fiberG": 1.4, "saltG": 1.15, "calciumMg": 150, "ironMg": 0.8, "vitaminCMg": 0, "potassiumMg": 140 }
+  },
+  {
+    "externalKey": "croque_monsieur_charal",
+    "name": "Croque-Monsieur Bœuf / Fromage",
+    "brand": "Charal",
+    "category": "PLAT_PREPARE",
+    "isLiquid": false,
+    "defaultServingName": "1 croque-monsieur (95 g)",
+    "defaultServingAmount": 95.0,
+    "per100": { "kcal": 276, "proteinG": 14.8, "carbsG": 18.5, "sugarsG": 2.1, "fatsG": 15.6, "saturatedFatsG": 7.1, "fiberG": 1.2, "saltG": 1.30, "calciumMg": 140, "ironMg": 1.5, "vitaminCMg": 0, "potassiumMg": 175 }
+  },
+  {
+    "externalKey": "croque_monsieur_carrefour",
+    "name": "Croque-Monsieur Emmental Jambon",
+    "brand": "Carrefour Classic",
+    "category": "PLAT_PREPARE",
+    "isLiquid": false,
+    "defaultServingName": "1 croque-monsieur (100 g)",
+    "defaultServingAmount": 100.0,
+    "per100": { "kcal": 255, "proteinG": 13.0, "carbsG": 21.0, "sugarsG": 2.8, "fatsG": 13.0, "saturatedFatsG": 6.1, "fiberG": 1.2, "saltG": 1.20, "calciumMg": 145, "ironMg": 0.8, "vitaminCMg": 0, "potassiumMg": 135 }
+  },
+  {
+    "externalKey": "croque_monsieur_maison",
+    "name": "Croque-Monsieur maison (pain mie, jambon, emmental)",
+    "brand": "Fait maison",
+    "category": "PLAT_PREPARE",
+    "isLiquid": false,
+    "defaultServingName": "1 croque-monsieur (145 g)",
+    "defaultServingAmount": 145.0,
+    "per100": { "kcal": 245, "proteinG": 14.5, "carbsG": 21.0, "sugarsG": 2.3, "fatsG": 11.2, "saturatedFatsG": 5.8, "fiberG": 1.6, "saltG": 1.10, "calciumMg": 195, "ironMg": 0.9, "vitaminCMg": 0, "potassiumMg": 160 }
+  },
+  {
+    "externalKey": "pizza_royale_buitoni",
+    "name": "Pizza Royale Jambon Champignons",
+    "brand": "Buitoni",
+    "category": "PLAT_PREPARE",
+    "isLiquid": false,
+    "defaultServingName": "1/2 pizza (180 g)",
+    "defaultServingAmount": 180.0,
+    "per100": { "kcal": 232, "proteinG": 10.2, "carbsG": 26.5, "sugarsG": 3.1, "fatsG": 9.1, "saturatedFatsG": 4.2, "fiberG": 1.8, "saltG": 1.28, "calciumMg": 135, "ironMg": 1.0, "vitaminCMg": 2, "potassiumMg": 170 }
+  },
+  {
+    "externalKey": "burger_charal_classic",
+    "name": "Classic Cheeseburger",
+    "brand": "Charal",
+    "category": "PLAT_PREPARE",
+    "isLiquid": false,
+    "defaultServingName": "1 burger (145 g)",
+    "defaultServingAmount": 145.0,
+    "per100": { "kcal": 258, "proteinG": 13.8, "carbsG": 23.0, "sugarsG": 3.8, "fatsG": 12.0, "saturatedFatsG": 5.3, "fiberG": 1.4, "saltG": 1.18, "calciumMg": 105, "ironMg": 1.7, "vitaminCMg": 0, "potassiumMg": 210 }
+  },
+  {
+    "externalKey": "salade_poulet_sodebo",
+    "name": "Salade César Poulet & Parmesan",
+    "brand": "Sodebo",
+    "category": "PLAT_PREPARE",
+    "isLiquid": false,
+    "defaultServingName": "1 bol (270 g)",
+    "defaultServingAmount": 270.0,
+    "per100": { "kcal": 152, "proteinG": 9.4, "carbsG": 7.5, "sugarsG": 1.8, "fatsG": 9.2, "saturatedFatsG": 2.4, "fiberG": 1.7, "saltG": 0.92, "calciumMg": 75, "ironMg": 0.7, "vitaminCMg": 6, "potassiumMg": 195 }
+  },
+  {
+    "externalKey": "nuggets_poulet_pere_dodu",
+    "name": "Nuggets de Poulet",
+    "brand": "Père Dodu",
+    "category": "PLAT_PREPARE",
+    "isLiquid": false,
+    "defaultServingName": "5 nuggets (100 g)",
+    "defaultServingAmount": 100.0,
+    "per100": { "kcal": 238, "proteinG": 13.5, "carbsG": 16.2, "sugarsG": 0.9, "fatsG": 13.0, "saturatedFatsG": 2.1, "fiberG": 0.9, "saltG": 1.10, "calciumMg": 18, "ironMg": 0.8, "vitaminCMg": 0, "potassiumMg": 190 }
+  },
+  {
+    "externalKey": "cordon_bleu_le_gaulois",
+    "name": "Cordon Bleu de Dinde",
+    "brand": "Le Gaulois / Père Dodu",
+    "category": "PLAT_PREPARE",
+    "isLiquid": false,
+    "defaultServingName": "1 cordon bleu (100 g)",
+    "defaultServingAmount": 100.0,
+    "per100": { "kcal": 215, "proteinG": 13.0, "carbsG": 16.0, "sugarsG": 1.5, "fatsG": 10.8, "saturatedFatsG": 3.5, "fiberG": 1.1, "saltG": 1.20, "calciumMg": 85, "ironMg": 0.8, "vitaminCMg": 0, "potassiumMg": 185 }
+  },
+  {
+    "externalKey": "skyr_nature_yoplait",
+    "name": "Skyr Nature 0% MG",
+    "brand": "Yoplait / Siggi's",
+    "category": "LAITIER",
+    "isLiquid": false,
+    "defaultServingName": "1 pot (150 g)",
+    "defaultServingAmount": 150.0,
+    "per100": { "kcal": 62, "proteinG": 10.0, "carbsG": 4.2, "sugarsG": 4.0, "fatsG": 0.2, "saturatedFatsG": 0.1, "fiberG": 0, "saltG": 0.10, "calciumMg": 130, "ironMg": 0.05, "vitaminCMg": 0, "potassiumMg": 160 }
+  },
+  {
+    "externalKey": "fromage_blanc_0_jockey",
+    "name": "Fromage blanc 0% MG",
+    "brand": "Jockey / Calin",
+    "category": "LAITIER",
+    "isLiquid": false,
+    "defaultServingName": "1 bol (200 g)",
+    "defaultServingAmount": 200.0,
+    "per100": { "kcal": 48, "proteinG": 7.8, "carbsG": 3.9, "sugarsG": 3.9, "fatsG": 0.1, "saturatedFatsG": 0.1, "fiberG": 0, "saltG": 0.10, "calciumMg": 115, "ironMg": 0.05, "vitaminCMg": 0, "potassiumMg": 135 }
+  },
+  {
+    "externalKey": "yaourt_nature_danone",
+    "name": "Yaourt nature brassé",
+    "brand": "Danone",
+    "category": "LAITIER",
+    "isLiquid": false,
+    "defaultServingName": "1 pot (125 g)",
+    "defaultServingAmount": 125.0,
+    "per100": { "kcal": 60, "proteinG": 4.2, "carbsG": 5.0, "sugarsG": 5.0, "fatsG": 2.4, "saturatedFatsG": 1.6, "fiberG": 0, "saltG": 0.14, "calciumMg": 145, "ironMg": 0.05, "vitaminCMg": 0.5, "potassiumMg": 175 }
+  },
+  {
+    "externalKey": "yaourt_grec_danone",
+    "name": "Yaourt à la Grecque Nature",
+    "brand": "Danone / Fage",
+    "category": "LAITIER",
+    "isLiquid": false,
+    "defaultServingName": "1 pot (150 g)",
+    "defaultServingAmount": 150.0,
+    "per100": { "kcal": 115, "proteinG": 6.5, "carbsG": 4.1, "sugarsG": 4.0, "fatsG": 8.0, "saturatedFatsG": 5.4, "fiberG": 0, "saltG": 0.12, "calciumMg": 125, "ironMg": 0.05, "vitaminCMg": 0, "potassiumMg": 140 }
+  },
+  {
+    "externalKey": "emmental_rape_president",
+    "name": "Emmental râpé",
+    "brand": "Président",
+    "category": "LAITIER",
+    "isLiquid": false,
+    "defaultServingName": "1 portion (30 g)",
+    "defaultServingAmount": 30.0,
+    "per100": { "kcal": 379, "proteinG": 28.0, "carbsG": 0.5, "sugarsG": 0.5, "fatsG": 29.0, "saturatedFatsG": 19.5, "fiberG": 0, "saltG": 0.80, "calciumMg": 980, "ironMg": 0.2, "vitaminCMg": 0, "potassiumMg": 90 }
+  },
+  {
+    "externalKey": "comte_aop",
+    "name": "Comté AOP affiné",
+    "brand": "Entremont / Président",
+    "category": "LAITIER",
+    "isLiquid": false,
+    "defaultServingName": "1 morceau (40 g)",
+    "defaultServingAmount": 40.0,
+    "per100": { "kcal": 409, "proteinG": 27.5, "carbsG": 0.5, "sugarsG": 0.2, "fatsG": 33.0, "saturatedFatsG": 21.0, "fiberG": 0, "saltG": 0.85, "calciumMg": 950, "ironMg": 0.3, "vitaminCMg": 0, "potassiumMg": 95 }
+  },
+  {
+    "externalKey": "mozzarella_galbani",
+    "name": "Mozzarella di Latte",
+    "brand": "Galbani",
+    "category": "LAITIER",
+    "isLiquid": false,
+    "defaultServingName": "1 boule (125 g)",
+    "defaultServingAmount": 125.0,
+    "per100": { "kcal": 244, "proteinG": 18.0, "carbsG": 1.0, "sugarsG": 1.0, "fatsG": 18.5, "saturatedFatsG": 12.5, "fiberG": 0, "saltG": 0.65, "calciumMg": 420, "ironMg": 0.2, "vitaminCMg": 0, "potassiumMg": 85 }
+  },
+  {
+    "externalKey": "poulet_blanc_grille",
+    "name": "Blanc de poulet cuit (filet)",
+    "brand": "Générique / Le Gaulois",
+    "category": "VIANDE_POISSON",
+    "isLiquid": false,
+    "defaultServingName": "1 filet (150 g)",
+    "defaultServingAmount": 150.0,
+    "per100": { "kcal": 145, "proteinG": 29.5, "carbsG": 0, "sugarsG": 0, "fatsG": 2.6, "saturatedFatsG": 0.8, "fiberG": 0, "saltG": 0.18, "calciumMg": 14, "ironMg": 0.9, "vitaminCMg": 0, "potassiumMg": 340 }
+  },
+  {
+    "externalKey": "dinde_escalope",
+    "name": "Escalope de dinde cuite",
+    "brand": "Générique",
+    "category": "VIANDE_POISSON",
+    "isLiquid": false,
+    "defaultServingName": "1 escalope (150 g)",
+    "defaultServingAmount": 150.0,
+    "per100": { "kcal": 135, "proteinG": 28.5, "carbsG": 0, "sugarsG": 0, "fatsG": 1.8, "saturatedFatsG": 0.5, "fiberG": 0, "saltG": 0.16, "calciumMg": 12, "ironMg": 1.1, "vitaminCMg": 0, "potassiumMg": 320 }
+  },
+  {
+    "externalKey": "steak_hache_charal_5",
+    "name": "Steak haché pur bœuf 5% MG",
+    "brand": "Charal",
+    "category": "VIANDE_POISSON",
+    "isLiquid": false,
+    "defaultServingName": "1 steak (100 g)",
+    "defaultServingAmount": 100.0,
+    "per100": { "kcal": 129, "proteinG": 21.0, "carbsG": 0, "sugarsG": 0, "fatsG": 5.0, "saturatedFatsG": 2.2, "fiberG": 0, "saltG": 0.18, "calciumMg": 10, "ironMg": 2.5, "vitaminCMg": 0, "potassiumMg": 330 }
+  },
+  {
+    "externalKey": "steak_hache_charal_15",
+    "name": "Steak haché pur bœuf 15% MG",
+    "brand": "Charal",
+    "category": "VIANDE_POISSON",
+    "isLiquid": false,
+    "defaultServingName": "1 steak (100 g)",
+    "defaultServingAmount": 100.0,
+    "per100": { "kcal": 212, "proteinG": 19.5, "carbsG": 0, "sugarsG": 0, "fatsG": 15.0, "saturatedFatsG": 6.4, "fiberG": 0, "saltG": 0.18, "calciumMg": 10, "ironMg": 2.3, "vitaminCMg": 0, "potassiumMg": 300 }
+  },
+  {
+    "externalKey": "jambon_blanc_herta",
+    "name": "Jambon supérieur sans couenne -25% sel",
+    "brand": "Herta / Fleury Michon",
+    "category": "VIANDE_POISSON",
+    "isLiquid": false,
+    "defaultServingName": "2 tranches (90 g)",
+    "defaultServingAmount": 90.0,
+    "per100": { "kcal": 115, "proteinG": 21.0, "carbsG": 0.8, "sugarsG": 0.5, "fatsG": 3.0, "saturatedFatsG": 1.1, "fiberG": 0, "saltG": 1.35, "calciumMg": 10, "ironMg": 0.9, "vitaminCMg": 0, "potassiumMg": 290 }
+  },
+  {
+    "externalKey": "saumon_pave",
+    "name": "Pavé de saumon Atlantique cuit",
+    "brand": "Générique",
+    "category": "VIANDE_POISSON",
+    "isLiquid": false,
+    "defaultServingName": "1 pavé (130 g)",
+    "defaultServingAmount": 130.0,
+    "per100": { "kcal": 208, "proteinG": 22.0, "carbsG": 0, "sugarsG": 0, "fatsG": 13.4, "saturatedFatsG": 2.5, "fiberG": 0, "saltG": 0.15, "calciumMg": 15, "ironMg": 0.6, "vitaminCMg": 0, "potassiumMg": 420 }
+  },
+  {
+    "externalKey": "cabillaud_filet",
+    "name": "Filet de cabillaud cuit",
+    "brand": "Findus / Générique",
+    "category": "VIANDE_POISSON",
+    "isLiquid": false,
+    "defaultServingName": "1 filet (150 g)",
+    "defaultServingAmount": 150.0,
+    "per100": { "kcal": 88, "proteinG": 19.8, "carbsG": 0, "sugarsG": 0, "fatsG": 0.8, "saturatedFatsG": 0.2, "fiberG": 0, "saltG": 0.22, "calciumMg": 18, "ironMg": 0.4, "vitaminCMg": 0, "potassiumMg": 360 }
+  },
+  {
+    "externalKey": "thon_naturel_petit_navire",
+    "name": "Thon entier au naturel (égoutté)",
+    "brand": "Petit Navire",
+    "category": "VIANDE_POISSON",
+    "isLiquid": false,
+    "defaultServingName": "1 boîte (112 g)",
+    "defaultServingAmount": 112.0,
+    "per100": { "kcal": 116, "proteinG": 26.5, "carbsG": 0, "sugarsG": 0, "fatsG": 1.0, "saturatedFatsG": 0.3, "fiberG": 0, "saltG": 0.95, "calciumMg": 12, "ironMg": 1.1, "vitaminCMg": 0, "potassiumMg": 280 }
+  },
+  {
+    "externalKey": "oeuf_entier_m",
+    "name": "Œuf entier calibre M",
+    "brand": "Loué / Plein Air",
+    "category": "VIANDE_POISSON",
+    "isLiquid": false,
+    "defaultServingName": "2 œufs (120 g)",
+    "defaultServingAmount": 120.0,
+    "per100": { "kcal": 143, "proteinG": 12.6, "carbsG": 0.7, "sugarsG": 0.4, "fatsG": 9.8, "saturatedFatsG": 3.0, "fiberG": 0, "saltG": 0.35, "calciumMg": 52, "ironMg": 1.8, "vitaminCMg": 0, "potassiumMg": 130 }
+  },
+  {
+    "externalKey": "pain_mie_complet_harrys",
+    "name": "Pain de mie American Sandwich Complet",
+    "brand": "Harrys",
+    "category": "FECULENT",
+    "isLiquid": false,
+    "defaultServingName": "2 tranches (74 g)",
+    "defaultServingAmount": 74.0,
+    "per100": { "kcal": 258, "proteinG": 9.2, "carbsG": 43.0, "sugarsG": 5.5, "fatsG": 4.2, "saturatedFatsG": 0.5, "fiberG": 5.6, "saltG": 1.10, "calciumMg": 40, "ironMg": 1.8, "vitaminCMg": 0, "potassiumMg": 190 }
+  },
+  {
+    "externalKey": "baguette_tradition",
+    "name": "Baguette de tradition française",
+    "brand": "Boulangerie",
+    "category": "FECULENT",
+    "isLiquid": false,
+    "defaultServingName": "1/4 baguette (65 g)",
+    "defaultServingAmount": 65.0,
+    "per100": { "kcal": 274, "proteinG": 8.8, "carbsG": 56.0, "sugarsG": 2.2, "fatsG": 1.1, "saturatedFatsG": 0.2, "fiberG": 3.1, "saltG": 1.40, "calciumMg": 25, "ironMg": 1.1, "vitaminCMg": 0, "potassiumMg": 125 }
+  },
+  {
+    "externalKey": "riz_basmati_cuit_taureau_aile",
+    "name": "Riz Basmati (cuit)",
+    "brand": "Taureau Ailé",
+    "category": "FECULENT",
+    "isLiquid": false,
+    "defaultServingName": "1 portion cuite (200 g)",
+    "defaultServingAmount": 200.0,
+    "per100": { "kcal": 130, "proteinG": 2.8, "carbsG": 28.2, "sugarsG": 0.1, "fatsG": 0.4, "saturatedFatsG": 0.1, "fiberG": 0.6, "saltG": 0.01, "calciumMg": 8, "ironMg": 0.3, "vitaminCMg": 0, "potassiumMg": 45 }
+  },
+  {
+    "externalKey": "riz_basmati_cru_taureau_aile",
+    "name": "Riz Basmati (cru)",
+    "brand": "Taureau Ailé",
+    "category": "FECULENT",
+    "isLiquid": false,
+    "defaultServingName": "1 portion crue (80 g)",
+    "defaultServingAmount": 80.0,
+    "per100": { "kcal": 352, "proteinG": 8.0, "carbsG": 77.5, "sugarsG": 0.3, "fatsG": 0.8, "saturatedFatsG": 0.2, "fiberG": 1.4, "saltG": 0.01, "calciumMg": 15, "ironMg": 0.8, "vitaminCMg": 0, "potassiumMg": 115 }
+  },
+  {
+    "externalKey": "pates_barilla_cuites",
+    "name": "Pâtes Spaghetti / Penne (cuites)",
+    "brand": "Barilla",
+    "category": "FECULENT",
+    "isLiquid": false,
+    "defaultServingName": "1 assiette (220 g)",
+    "defaultServingAmount": 220.0,
+    "per100": { "kcal": 152, "proteinG": 5.2, "carbsG": 30.2, "sugarsG": 1.1, "fatsG": 0.9, "saturatedFatsG": 0.2, "fiberG": 1.5, "saltG": 0.01, "calciumMg": 10, "ironMg": 0.6, "vitaminCMg": 0, "potassiumMg": 55 }
+  },
+  {
+    "externalKey": "pates_barilla_crues",
+    "name": "Pâtes Spaghetti / Penne (crues)",
+    "brand": "Barilla",
+    "category": "FECULENT",
+    "isLiquid": false,
+    "defaultServingName": "1 portion crue (90 g)",
+    "defaultServingAmount": 90.0,
+    "per100": { "kcal": 359, "proteinG": 12.5, "carbsG": 71.2, "sugarsG": 3.5, "fatsG": 2.0, "saturatedFatsG": 0.5, "fiberG": 3.0, "saltG": 0.01, "calciumMg": 21, "ironMg": 1.3, "vitaminCMg": 0, "potassiumMg": 200 }
+  },
+  {
+    "externalKey": "flocons_avoine_quaker",
+    "name": "Flocons d'avoine complets",
+    "brand": "Quaker Oats",
+    "category": "FECULENT",
+    "isLiquid": false,
+    "defaultServingName": "1 bol (50 g)",
+    "defaultServingAmount": 50.0,
+    "per100": { "kcal": 374, "proteinG": 13.0, "carbsG": 60.0, "sugarsG": 1.1, "fatsG": 7.0, "saturatedFatsG": 1.3, "fiberG": 10.0, "saltG": 0.01, "calciumMg": 52, "ironMg": 4.2, "vitaminCMg": 0, "potassiumMg": 360 }
+  },
+  {
+    "externalKey": "lentilles_cassegrain",
+    "name": "Lentilles cuisinées (égouttées)",
+    "brand": "Cassegrain / Bonduelle",
+    "category": "FECULENT",
+    "isLiquid": false,
+    "defaultServingName": "1 portion (200 g)",
+    "defaultServingAmount": 200.0,
+    "per100": { "kcal": 108, "proteinG": 7.5, "carbsG": 14.5, "sugarsG": 0.8, "fatsG": 1.2, "saturatedFatsG": 0.2, "fiberG": 5.2, "saltG": 0.65, "calciumMg": 22, "ironMg": 2.6, "vitaminCMg": 1, "potassiumMg": 280 }
+  },
+  {
+    "externalKey": "patate_douce_cuite",
+    "name": "Patate douce cuite au four",
+    "brand": "Générique",
+    "category": "FECULENT",
+    "isLiquid": false,
+    "defaultServingName": "1 portion (200 g)",
+    "defaultServingAmount": 200.0,
+    "per100": { "kcal": 90, "proteinG": 2.0, "carbsG": 20.7, "sugarsG": 6.5, "fatsG": 0.2, "saturatedFatsG": 0, "fiberG": 3.3, "saltG": 0.09, "calciumMg": 38, "ironMg": 0.7, "vitaminCMg": 19, "potassiumMg": 475 }
+  },
+  {
+    "externalKey": "pomme_de_terre_vapeur",
+    "name": "Pomme de terre vapeur / eau",
+    "brand": "Générique",
+    "category": "FECULENT",
+    "isLiquid": false,
+    "defaultServingName": "1 portion (200 g)",
+    "defaultServingAmount": 200.0,
+    "per100": { "kcal": 82, "proteinG": 1.9, "carbsG": 18.2, "sugarsG": 0.9, "fatsG": 0.1, "saturatedFatsG": 0, "fiberG": 1.8, "saltG": 0.02, "calciumMg": 8, "ironMg": 0.4, "vitaminCMg": 12, "potassiumMg": 390 }
+  },
+  {
+    "externalKey": "banane",
+    "name": "Banane fraîche (sans peau)",
+    "brand": "Générique",
+    "category": "FRUIT_LEGUME",
+    "isLiquid": false,
+    "defaultServingName": "1 banane moyenne (120 g)",
+    "defaultServingAmount": 120.0,
+    "per100": { "kcal": 89, "proteinG": 1.1, "carbsG": 20.2, "sugarsG": 15.6, "fatsG": 0.3, "saturatedFatsG": 0.1, "fiberG": 2.6, "saltG": 0, "calciumMg": 5, "ironMg": 0.3, "vitaminCMg": 8.7, "potassiumMg": 358 }
+  },
+  {
+    "externalKey": "pomme",
+    "name": "Pomme fraîche (Golden / Gala)",
+    "brand": "Générique",
+    "category": "FRUIT_LEGUME",
+    "isLiquid": false,
+    "defaultServingName": "1 pomme (150 g)",
+    "defaultServingAmount": 150.0,
+    "per100": { "kcal": 52, "proteinG": 0.3, "carbsG": 11.6, "sugarsG": 10.4, "fatsG": 0.2, "saturatedFatsG": 0, "fiberG": 2.4, "saltG": 0, "calciumMg": 6, "ironMg": 0.1, "vitaminCMg": 4.6, "potassiumMg": 107 }
+  },
+  {
+    "externalKey": "compote_andros_ssa",
+    "name": "Compote Pommes sans sucres ajoutés",
+    "brand": "Andros",
+    "category": "FRUIT_LEGUME",
+    "isLiquid": false,
+    "defaultServingName": "1 pot (100 g)",
+    "defaultServingAmount": 100.0,
+    "per100": { "kcal": 54, "proteinG": 0.3, "carbsG": 12.2, "sugarsG": 11.5, "fatsG": 0.1, "saturatedFatsG": 0, "fiberG": 1.6, "saltG": 0, "calciumMg": 6, "ironMg": 0.1, "vitaminCMg": 5, "potassiumMg": 95 }
+  },
+  {
+    "externalKey": "orange",
+    "name": "Orange fraîche",
+    "brand": "Générique",
+    "category": "FRUIT_LEGUME",
+    "isLiquid": false,
+    "defaultServingName": "1 orange (150 g)",
+    "defaultServingAmount": 150.0,
+    "per100": { "kcal": 47, "proteinG": 0.9, "carbsG": 9.4, "sugarsG": 8.5, "fatsG": 0.1, "saturatedFatsG": 0, "fiberG": 2.4, "saltG": 0, "calciumMg": 40, "ironMg": 0.1, "vitaminCMg": 53, "potassiumMg": 181 }
+  },
+  {
+    "externalKey": "fraises",
+    "name": "Fraises fraîches",
+    "brand": "Générique",
+    "category": "FRUIT_LEGUME",
+    "isLiquid": false,
+    "defaultServingName": "1 bol (150 g)",
+    "defaultServingAmount": 150.0,
+    "per100": { "kcal": 33, "proteinG": 0.7, "carbsG": 5.7, "sugarsG": 4.9, "fatsG": 0.3, "saturatedFatsG": 0, "fiberG": 2.0, "saltG": 0, "calciumMg": 16, "ironMg": 0.4, "vitaminCMg": 59, "potassiumMg": 153 }
+  },
+  {
+    "externalKey": "brocoli_cuit",
+    "name": "Brocoli cuit vapeur",
+    "brand": "Générique",
+    "category": "FRUIT_LEGUME",
+    "isLiquid": false,
+    "defaultServingName": "1 assiette (200 g)",
+    "defaultServingAmount": 200.0,
+    "per100": { "kcal": 35, "proteinG": 2.4, "carbsG": 3.5, "sugarsG": 1.4, "fatsG": 0.4, "saturatedFatsG": 0.1, "fiberG": 3.3, "saltG": 0.04, "calciumMg": 40, "ironMg": 0.7, "vitaminCMg": 65, "potassiumMg": 293 }
+  },
+  {
+    "externalKey": "haricots_verts",
+    "name": "Haricots verts cuits (Bonduelle)",
+    "brand": "Bonduelle",
+    "category": "FRUIT_LEGUME",
+    "isLiquid": false,
+    "defaultServingName": "1 portion (200 g)",
+    "defaultServingAmount": 200.0,
+    "per100": { "kcal": 28, "proteinG": 1.8, "carbsG": 3.6, "sugarsG": 1.5, "fatsG": 0.2, "saturatedFatsG": 0, "fiberG": 3.2, "saltG": 0.05, "calciumMg": 42, "ironMg": 0.8, "vitaminCMg": 10, "potassiumMg": 175 }
+  },
+  {
+    "externalKey": "avocat",
+    "name": "Avocat frais (chair)",
+    "brand": "Générique",
+    "category": "LIPIDE_OLEAGINEUX",
+    "isLiquid": false,
+    "defaultServingName": "1/2 avocat (75 g)",
+    "defaultServingAmount": 75.0,
+    "per100": { "kcal": 160, "proteinG": 2.0, "carbsG": 1.8, "sugarsG": 0.7, "fatsG": 14.7, "saturatedFatsG": 2.1, "fiberG": 6.7, "saltG": 0.02, "calciumMg": 12, "ironMg": 0.6, "vitaminCMg": 10, "potassiumMg": 485 }
+  },
+  {
+    "externalKey": "huile_olive_puget",
+    "name": "Huile d'olive vierge extra",
+    "brand": "Puget",
+    "category": "LIPIDE_OLEAGINEUX",
+    "isLiquid": true,
+    "defaultServingName": "1 cuillère à soupe (10 g)",
+    "defaultServingAmount": 10.0,
+    "hydrationContributionFactor": 0.0,
+    "per100": { "kcal": 899, "proteinG": 0, "carbsG": 0, "sugarsG": 0, "fatsG": 99.9, "saturatedFatsG": 14.0, "fiberG": 0, "saltG": 0, "calciumMg": 0, "ironMg": 0, "vitaminCMg": 0, "potassiumMg": 0 }
+  },
+  {
+    "externalKey": "beurre_president",
+    "name": "Beurre doux gastronomique",
+    "brand": "Président",
+    "category": "LIPIDE_OLEAGINEUX",
+    "isLiquid": false,
+    "defaultServingName": "1 noisette (10 g)",
+    "defaultServingAmount": 10.0,
+    "per100": { "kcal": 743, "proteinG": 0.7, "carbsG": 0.6, "sugarsG": 0.6, "fatsG": 82.0, "saturatedFatsG": 55.0, "fiberG": 0, "saltG": 0.05, "calciumMg": 15, "ironMg": 0, "vitaminCMg": 0, "potassiumMg": 20 }
+  },
+  {
+    "externalKey": "amandes_nature",
+    "name": "Amandes entières nature",
+    "brand": "Daco Bello",
+    "category": "LIPIDE_OLEAGINEUX",
+    "isLiquid": false,
+    "defaultServingName": "1 poignée (30 g)",
+    "defaultServingAmount": 30.0,
+    "per100": { "kcal": 579, "proteinG": 21.2, "carbsG": 9.1, "sugarsG": 4.4, "fatsG": 49.9, "saturatedFatsG": 3.8, "fiberG": 12.5, "saltG": 0.01, "calciumMg": 269, "ironMg": 3.7, "vitaminCMg": 0, "potassiumMg": 733 }
+  },
+  {
+    "externalKey": "beurre_cacahuete_myprotein",
+    "name": "Beurre de cacahuète 100%",
+    "brand": "MyProtein / Prozis",
+    "category": "LIPIDE_OLEAGINEUX",
+    "isLiquid": false,
+    "defaultServingName": "1 cuillère à soupe (20 g)",
+    "defaultServingAmount": 20.0,
+    "per100": { "kcal": 596, "proteinG": 28.0, "carbsG": 11.6, "sugarsG": 5.9, "fatsG": 46.0, "saturatedFatsG": 8.2, "fiberG": 8.5, "saltG": 0.02, "calciumMg": 49, "ironMg": 1.9, "vitaminCMg": 0, "potassiumMg": 650 }
+  },
+  {
+    "externalKey": "chocolat_noir_lindt_85",
+    "name": "Chocolat Noir Excellence 85%",
+    "brand": "Lindt",
+    "category": "LIPIDE_OLEAGINEUX",
+    "isLiquid": false,
+    "defaultServingName": "2 carrés (20 g)",
+    "defaultServingAmount": 20.0,
+    "per100": { "kcal": 584, "proteinG": 12.5, "carbsG": 19.0, "sugarsG": 11.0, "fatsG": 46.0, "saturatedFatsG": 27.0, "fiberG": 15.0, "saltG": 0.03, "calciumMg": 65, "ironMg": 11.0, "vitaminCMg": 0, "potassiumMg": 715 }
+  },
+  {
+    "externalKey": "nutella_ferrero",
+    "name": "Pâte à tartiner noisettes cacao",
+    "brand": "Nutella",
+    "category": "PLAT_PREPARE",
+    "isLiquid": false,
+    "defaultServingName": "1 cuillère (15 g)",
+    "defaultServingAmount": 15.0,
+    "per100": { "kcal": 539, "proteinG": 6.3, "carbsG": 57.5, "sugarsG": 56.3, "fatsG": 30.9, "saturatedFatsG": 10.6, "fiberG": 3.4, "saltG": 0.11, "calciumMg": 110, "ironMg": 3.5, "vitaminCMg": 0, "potassiumMg": 410 }
+  },
+  {
+    "externalKey": "whey_isolate_on",
+    "name": "Gold Standard Whey Protéine",
+    "brand": "Optimum Nutrition",
+    "category": "SUPPLEMENT",
+    "isLiquid": false,
+    "defaultServingName": "1 dose / scoop (31 g)",
+    "defaultServingAmount": 31.0,
+    "per100": { "kcal": 374, "proteinG": 78.0, "carbsG": 4.8, "sugarsG": 3.2, "fatsG": 4.2, "saturatedFatsG": 2.4, "fiberG": 0.8, "saltG": 0.65, "calciumMg": 450, "ironMg": 0.5, "vitaminCMg": 0, "potassiumMg": 520 }
+  },
+  {
+    "externalKey": "barre_proteinee_barebells",
+    "name": "Barre Protéinée Caramel Cashew",
+    "brand": "Barebells",
+    "category": "SUPPLEMENT",
+    "isLiquid": false,
+    "defaultServingName": "1 barre (55 g)",
+    "defaultServingAmount": 55.0,
+    "per100": { "kcal": 362, "proteinG": 36.4, "carbsG": 31.0, "sugarsG": 3.1, "fatsG": 12.5, "saturatedFatsG": 6.8, "fiberG": 6.0, "saltG": 0.44, "calciumMg": 180, "ironMg": 1.2, "vitaminCMg": 0, "potassiumMg": 260 }
+  },
+  {
+    "externalKey": "creatine_monohydrate",
+    "name": "Créatine Monohydrate pure",
+    "brand": "Nutrimuscle / Optimum",
+    "category": "SUPPLEMENT",
+    "isLiquid": false,
+    "defaultServingName": "1 dose (5 g)",
+    "defaultServingAmount": 5.0,
+    "per100": { "kcal": 0, "proteinG": 0, "carbsG": 0, "sugarsG": 0, "fatsG": 0, "saturatedFatsG": 0, "fiberG": 0, "saltG": 0, "calciumMg": 0, "ironMg": 0, "vitaminCMg": 0, "potassiumMg": 0 }
+  }
+]

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VitalPulse</string>
+    <string name="widget_description">Hydratation (+25/+50 cl), calories et tâches prioritaires du jour</string>
+    <string name="shortcut_water_short">+25 cl eau</string>
+    <string name="shortcut_water_long">Ajouter un verre d\'eau (+25 cl)</string>
+    <string name="shortcut_scan_short">Scanner</string>
+    <string name="shortcut_scan_long">Scanner un code-barres produit</string>
+    <string name="shortcut_planner_short">Planning</string>
+    <string name="shortcut_planner_long">Ouvrir le planning semaine</string>
+</resources>

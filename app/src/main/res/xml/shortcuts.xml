@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_water_250"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_input_add"
+        android:shortcutShortLabel="@string/shortcut_water_short"
+        android:shortcutLongLabel="@string/shortcut_water_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.vitalpulse.app"
+            android:targetClass="com.vitalpulse.app.MainActivity">
+            <extra android:name="open_tab" android:value="aujourdhui" />
+            <extra android:name="open_action" android:value="add_water_250" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="scan_barcode"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_camera"
+        android:shortcutShortLabel="@string/shortcut_scan_short"
+        android:shortcutLongLabel="@string/shortcut_scan_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.vitalpulse.app"
+            android:targetClass="com.vitalpulse.app.MainActivity">
+            <extra android:name="open_tab" android:value="nutrition" />
+            <extra android:name="open_action" android:value="scan_barcode" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_planner"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_my_calendar"
+        android:shortcutShortLabel="@string/shortcut_planner_short"
+        android:shortcutLongLabel="@string/shortcut_planner_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.vitalpulse.app"
+            android:targetClass="com.vitalpulse.app.MainActivity">
+            <extra android:name="open_tab" android:value="planning" />
+        </intent>
+    </shortcut>
+</shortcuts>
