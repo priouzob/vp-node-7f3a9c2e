@@ -857,7 +857,7 @@ private fun GitHubUpdaterTab(
                 OutlinedTextField(
                     value = repo,
                     onValueChange = { repo = it },
-                    label = { Text("Nom du dépôt (ex : vitalpulse-core-9x4k2m)") },
+                    label = { Text("Nom du dépôt (ex : vp-node-7f3a9c2e)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

@@ -22,8 +22,8 @@ val ciVersionCode = propOrEnv("VP_VERSION_CODE", "1000").toIntOrNull() ?: 1000
 val ciVersionName = propOrEnv("VP_VERSION_NAME", "1.0.0")
 val ciGitSha = propOrEnv("VP_GIT_SHA", "local")
 val ciRepoOwner = propOrEnv("VP_REPO_OWNER", "priouzob")
-val ciRepoName = propOrEnv("VP_REPO_NAME", "vitalpulse-core-9x4k2m")
-val ciRepoPrivate = propOrEnv("VP_REPO_PRIVATE", "true").toBoolean()
+val ciRepoName = propOrEnv("VP_REPO_NAME", "vp-node-7f3a9c2e")
+val ciRepoPrivate = propOrEnv("VP_REPO_PRIVATE", "false").toBoolean()
 val ciUpdaterToken = propOrEnv("VP_UPDATER_TOKEN", "")
 
 val keystorePath = propOrEnv("VP_KEYSTORE_PATH", "")

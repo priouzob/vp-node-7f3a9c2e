@@ -1,8 +1,8 @@
 ﻿param(
     [string]$Owner = "priouzob",
-    [string]$RepoName = "",
+    [string]$RepoName = "vp-node-7f3a9c2e",
     [ValidateSet("private", "public")]
-    [string]$Visibility = "private",
+    [string]$Visibility = "public",
     [string]$UpdaterReadToken = ""
 )
 
@@ -49,8 +49,12 @@ git commit -m "Initial VitalPulse release with GitHub push auto-updater" -q 2>$n
 
 gh auth status 2>$null
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Connexion GitHub CLI requise. Lancez : gh auth login" -ForegroundColor Yellow
-    exit 1
+    Write-Host "Connexion GitHub CLI requise. Ouverture de la connexion navigateur..." -ForegroundColor Yellow
+    gh auth login --hostname github.com --git-protocol https --web
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Connexion annulée ou échouée. Lancez manuellement : gh auth login" -ForegroundColor Red
+        exit 1
+    }
 }
 
 $fullRepo = "$Owner/$RepoName"
