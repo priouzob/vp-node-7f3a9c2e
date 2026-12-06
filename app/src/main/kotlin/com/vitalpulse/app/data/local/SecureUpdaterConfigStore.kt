@@ -24,6 +24,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.roundToInt
 
 @Singleton
 class SecureUpdaterConfigStore @Inject constructor(
@@ -52,6 +53,9 @@ class SecureUpdaterConfigStore @Inject constructor(
 
     private val _workoutLogs = MutableStateFlow(readWorkoutLogs())
     val workoutLogs: StateFlow<List<WorkoutSessionLog>> = _workoutLogs.asStateFlow()
+
+    private val _hasGeminiKey = MutableStateFlow(getGeminiApiKey().isNotBlank())
+    val hasGeminiKey: StateFlow<Boolean> = _hasGeminiKey.asStateFlow()
 
     fun recordWorkoutLog(log: WorkoutSessionLog) {
         val nextId = if (log.id > 0L) log.id else (_workoutLogs.value.maxOfOrNull { it.id } ?: 0L) + 1L
@@ -241,6 +245,33 @@ class SecureUpdaterConfigStore @Inject constructor(
         _healthActivity.value = activity
     }
 
+    fun getCurrentTodayActivity(): HealthDailyActivity = readHealthActivity().also {
+        _healthActivity.value = it
+    }
+
+    fun adjustTodayManualSteps(delta: Long): HealthDailyActivity {
+        val current = readHealthActivity()
+        return setTodayManualSteps(current.steps + delta)
+    }
+
+    fun setTodayManualSteps(steps: Long): HealthDailyActivity {
+        val current = readHealthActivity()
+        val safeSteps = steps.coerceIn(0L, 100_000L)
+        val estimatedKcal = ((safeSteps / 1000.0) * 40.0).roundToInt()
+        val updatedKcal = if (current.permissionsGranted) {
+            maxOf(current.activeKcal, estimatedKcal)
+        } else {
+            estimatedKcal
+        }
+        val updated = current.copy(
+            steps = safeSteps,
+            activeKcal = updatedKcal,
+            lastSyncMillis = System.currentTimeMillis()
+        )
+        recordHealthActivity(updated)
+        return updated
+    }
+
     fun getPatToken(): String {
         val stored = prefs.getString(KEY_PAT_TOKEN, null)?.trim().orEmpty()
         if (stored.isNotBlank()) return stored
@@ -302,6 +333,20 @@ class SecureUpdaterConfigStore @Inject constructor(
     fun clearPatToken() {
         prefs.edit().remove(KEY_PAT_TOKEN).apply()
         _config.value = readConfig()
+    }
+
+    fun getGeminiApiKey(): String =
+        prefs.getString(KEY_GEMINI_VISION_KEY, null)?.trim().orEmpty()
+
+    fun hasGeminiApiKey(): Boolean = getGeminiApiKey().isNotBlank()
+
+    fun saveGeminiApiKey(apiKey: String) {
+        val clean = apiKey.trim()
+        prefs.edit().apply {
+            if (clean.isBlank()) remove(KEY_GEMINI_VISION_KEY)
+            else putString(KEY_GEMINI_VISION_KEY, clean)
+        }.apply()
+        _hasGeminiKey.value = clean.isNotBlank()
     }
 
     fun recordCheckResult(remoteVersionCode: Int?, remoteTag: String?) {
@@ -431,5 +476,6 @@ class SecureUpdaterConfigStore @Inject constructor(
         private const val KEY_SPORT_DAYS = "sport_days"
         private const val KEY_SPORT_DURATION = "sport_duration"
         private const val KEY_WORKOUT_LOGS_JSON = "workout_logs_json"
+        private const val KEY_GEMINI_VISION_KEY = "gemini_vision_api_key"
     }
 }

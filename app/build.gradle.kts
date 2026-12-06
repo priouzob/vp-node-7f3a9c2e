@@ -180,6 +180,8 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
     implementation(libs.mlkit.barcode.scanning)
+    implementation(libs.mlkit.image.labeling)
+    implementation(libs.mlkit.vision.detection)
     implementation(libs.mlkit.text.recognition)
     implementation(libs.androidx.health.connect)
     implementation(libs.guava.android)

@@ -7,10 +7,20 @@ import com.vitalpulse.app.domain.model.MacroGapSuggestion
 import com.vitalpulse.app.domain.model.MealCombo
 import com.vitalpulse.app.domain.model.NutrientFocus
 import com.vitalpulse.app.domain.model.NutritionTotals
+import java.util.PriorityQueue
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private data class ScoredFoodCandidate(
+    val score: Double,
+    val food: FoodItem,
+    val servingAmount: Double
+)
+
 object MacroGapSuggester {
+
+    private const val SUGGEST_OPTIONS_POOL = 90
+    private const val SUGGEST_NUTRIENT_POOL = 140
 
     fun suggestOptions(
         targets: DailyTargets,
@@ -30,7 +40,7 @@ object MacroGapSuggester {
         val candidates = mutableListOf<Pair<Double, MacroGapSuggestion>>()
 
         combos.forEach { combo ->
-            val comboExcluded = combo.ingredients.any {
+            val comboExcluded = exclusions.isNotEmpty() && combo.ingredients.any {
                 FoodExclusionMatcher.isExcluded(it.foodName, it.brand, null, exclusions)
             }
             if (comboExcluded) return@forEach
@@ -49,27 +59,49 @@ object MacroGapSuggester {
             }
         }
 
-        foods.asSequence()
-            .filter { !FoodExclusionMatcher.isFoodExcluded(it, exclusions) }
-            .filter { it.category != FoodCategory.BOISSON || it.per100.proteinG >= 2.0 || it.per100.kcal >= 40.0 }
-            .filter { it.per100.kcal > 5.0 }
-            .forEach { food ->
-                val baseAmount = food.defaultServingAmount.coerceIn(20.0, 400.0)
-                val totals = NutritionCalculator.computeFoodNutrition(food, baseAmount)
-                if (totals.kcal in 35.0..(remKcal * 1.25 + 80.0)) {
-                    val label = formatServingLabel(food, baseAmount)
-                    val score = scoreCandidate(totals, remKcal, remProtein, remCarbs, remFats, food.isFavorite)
-                    candidates += score to MacroGapSuggestion(
-                        food = food,
-                        title = food.name,
-                        subtitle = food.brand.ifBlank { food.category.labelFr },
-                        servingLabel = label,
-                        amountGramsOrMl = baseAmount,
-                        nutrition = totals,
-                        matchReason = buildReason(totals, remProtein, remKcal)
-                    )
-                }
+        val maxKcalFilter = remKcal * 1.25 + 80.0
+        val topFoods = PriorityQueue<ScoredFoodCandidate>(SUGGEST_OPTIONS_POOL + 1, compareBy { it.score })
+        for (food in foods) {
+            if (food.per100.kcal <= 5.0) continue
+            if (food.category == FoodCategory.BOISSON && food.per100.proteinG < 2.0 && food.per100.kcal < 40.0) {
+                continue
             }
+            val baseAmount = food.defaultServingAmount.coerceIn(20.0, 400.0)
+            val factor = baseAmount / 100.0
+            val estKcal = food.per100.kcal * factor
+            if (estKcal !in 35.0..maxKcalFilter) continue
+
+            val score = scoreRawMacros(
+                kcal = estKcal,
+                proteinG = food.per100.proteinG * factor,
+                carbsG = food.per100.carbsG * factor,
+                fatsG = food.per100.fatsG * factor,
+                remKcal = remKcal,
+                remProtein = remProtein,
+                remCarbs = remCarbs,
+                remFats = remFats,
+                isFavorite = food.isFavorite
+            )
+            val peekedScore = topFoods.peek()?.score ?: Double.NEGATIVE_INFINITY
+            if (topFoods.size >= SUGGEST_OPTIONS_POOL && score <= peekedScore) continue
+            if (exclusions.isNotEmpty() && FoodExclusionMatcher.isFoodExcluded(food, exclusions)) continue
+            if (topFoods.size >= SUGGEST_OPTIONS_POOL) topFoods.poll()
+            topFoods.offer(ScoredFoodCandidate(score, food, baseAmount))
+        }
+
+        while (topFoods.isNotEmpty()) {
+            val winner = topFoods.poll() ?: break
+            val totals = NutritionCalculator.computeFoodNutrition(winner.food, winner.servingAmount)
+            candidates += winner.score to MacroGapSuggestion(
+                food = winner.food,
+                title = winner.food.name,
+                subtitle = winner.food.brand.ifBlank { winner.food.category.labelFr },
+                servingLabel = formatServingLabel(winner.food, winner.servingAmount),
+                amountGramsOrMl = winner.servingAmount,
+                nutrition = totals,
+                matchReason = buildReason(totals, remProtein, remKcal)
+            )
+        }
 
         return candidates
             .sortedByDescending { it.first }
@@ -89,62 +121,71 @@ object MacroGapSuggester {
         val remKcal = (targets.targetKcal - currentTotals.kcal).coerceAtLeast(0.0)
         val remainingTarget = remainingForFocus(focus, targets, currentTotals)
         val dailyGoal = targetForFocus(focus, targets).coerceAtLeast(1.0)
+        val poolSize = maxOf(limit * 8, SUGGEST_NUTRIENT_POOL)
+        val topPool = PriorityQueue<ScoredFoodCandidate>(poolSize + 1, compareBy { it.score })
 
-        val candidates = mutableListOf<Pair<Double, MacroGapSuggestion>>()
+        for (food in foods) {
+            val rawPer100 = nutrientPer100(focus, food)
+            if (rawPer100 <= 0.0) continue
 
-        foods.asSequence()
-            .filter { !FoodExclusionMatcher.isFoodExcluded(it, exclusions) }
-            .forEach { food ->
-                val rawPer100 = nutrientPer100(focus, food)
-                if (rawPer100 <= 0.0) return@forEach
+            val servingAmt = pickAdaptedServingAmount(food, focus, rawPer100, remainingTarget, remKcal)
+            val factor = servingAmt / 100.0
+            val estDelivered = rawPer100 * factor
+            if (estDelivered <= 0.0) continue
 
-                val servingAmt = pickAdaptedServingAmount(food, focus, rawPer100, remainingTarget, remKcal)
-                val totals = NutritionCalculator.computeFoodNutrition(food, servingAmt)
-                val delivered = currentForFocus(focus, totals)
-                if (delivered <= 0.0) return@forEach
-
-                // Avoid extreme calorie overshoot when calorie budget is nearly full (except hydrating waters)
-                if (focus != NutrientFocus.WATER && remKcal in 0.0..260.0 && totals.kcal > remKcal + 160.0) {
-                    return@forEach
-                }
-
-                val coverage = if (remainingTarget > 0.0) {
-                    (delivered / remainingTarget).coerceIn(0.0, 1.35)
-                } else {
-                    (delivered / dailyGoal).coerceIn(0.0, 1.0)
-                }
-                val densityPerKcal = delivered / (totals.kcal.coerceAtLeast(18.0))
-                val kcalPenalty = if (focus != NutrientFocus.KCAL && totals.kcal > remKcal + 80.0) {
-                    ((totals.kcal - remKcal) / 100.0).coerceAtMost(2.5)
-                } else {
-                    0.0
-                }
-                val favBonus = if (food.isFavorite) 0.15 else 0.0
-                val curatedBonus = if (food.externalKey != null && !food.externalKey.startsWith("off_")) 0.2 else 0.0
-                val score = (coverage * 4.5) + (densityPerKcal * 1.6) + favBonus + curatedBonus - kcalPenalty
-
-                val pctOfDay = ((delivered / dailyGoal) * 100.0).roundToInt().coerceAtLeast(1)
-                val unit = focus.unit
-                val deliveredText = NumberFormatters.formatClean(delivered)
-                val kcalText = if (totals.kcal > 0.0) " · +${totals.kcal.roundToInt()} kcal" else " · 0 kcal"
-                val reason = "+$deliveredText $unit ${focus.labelFr} ($pctOfDay % du jour)$kcalText"
-
-                candidates += score to MacroGapSuggestion(
-                    food = food,
-                    title = food.name,
-                    subtitle = food.brand.ifBlank { food.category.labelFr },
-                    servingLabel = formatServingLabel(food, servingAmt),
-                    amountGramsOrMl = servingAmt,
-                    nutrition = totals,
-                    matchReason = reason
-                )
+            val estKcal = food.per100.kcal * factor
+            if (focus != NutrientFocus.WATER && remKcal in 0.0..260.0 && estKcal > remKcal + 160.0) {
+                continue
             }
 
-        return candidates
-            .sortedByDescending { it.first }
-            .distinctBy { it.second.title.lowercase() }
-            .take(limit)
-            .map { it.second }
+            val coverage = if (remainingTarget > 0.0) {
+                (estDelivered / remainingTarget).coerceIn(0.0, 1.35)
+            } else {
+                (estDelivered / dailyGoal).coerceIn(0.0, 1.0)
+            }
+            val densityPerKcal = estDelivered / estKcal.coerceAtLeast(18.0)
+            val kcalPenalty = if (focus != NutrientFocus.KCAL && estKcal > remKcal + 80.0) {
+                ((estKcal - remKcal) / 100.0).coerceAtMost(2.5)
+            } else {
+                0.0
+            }
+            val favBonus = if (food.isFavorite) 0.15 else 0.0
+            val curatedBonus = if (food.externalKey != null && !food.externalKey.startsWith("off_")) 0.2 else 0.0
+            val score = (coverage * 4.5) + (densityPerKcal * 1.6) + favBonus + curatedBonus - kcalPenalty
+
+            val peekPoolScore = topPool.peek()?.score ?: Double.NEGATIVE_INFINITY
+            if (topPool.size >= poolSize && score <= peekPoolScore) continue
+            if (exclusions.isNotEmpty() && FoodExclusionMatcher.isFoodExcluded(food, exclusions)) continue
+            if (topPool.size >= poolSize) topPool.poll()
+            topPool.offer(ScoredFoodCandidate(score, food, servingAmt))
+        }
+
+        val sortedWinners = topPool.sortedByDescending { it.score }
+        val result = ArrayList<MacroGapSuggestion>(limit)
+        val seenTitles = HashSet<String>(limit * 2)
+        for (winner in sortedWinners) {
+            val titleKey = winner.food.name.lowercase()
+            if (!seenTitles.add(titleKey)) continue
+            val totals = NutritionCalculator.computeFoodNutrition(winner.food, winner.servingAmount)
+            val delivered = currentForFocus(focus, totals)
+            if (delivered <= 0.0) continue
+            val pctOfDay = ((delivered / dailyGoal) * 100.0).roundToInt().coerceAtLeast(1)
+            val deliveredText = NumberFormatters.formatClean(delivered)
+            val kcalText = if (totals.kcal > 0.0) " · +${totals.kcal.roundToInt()} kcal" else " · 0 kcal"
+            val reason = "+$deliveredText ${focus.unit} ${focus.labelFr} ($pctOfDay % du jour)$kcalText"
+
+            result += MacroGapSuggestion(
+                food = winner.food,
+                title = winner.food.name,
+                subtitle = winner.food.brand.ifBlank { winner.food.category.labelFr },
+                servingLabel = formatServingLabel(winner.food, winner.servingAmount),
+                amountGramsOrMl = winner.servingAmount,
+                nutrition = totals,
+                matchReason = reason
+            )
+            if (result.size >= limit) break
+        }
+        return result
     }
 
     fun remainingForFocus(focus: NutrientFocus, targets: DailyTargets, totals: NutritionTotals): Double =
@@ -183,19 +224,41 @@ object MacroGapSuggester {
         remCarbs: Double,
         remFats: Double,
         isFavorite: Boolean
+    ): Double = scoreRawMacros(
+        kcal = totals.kcal,
+        proteinG = totals.proteinG,
+        carbsG = totals.carbsG,
+        fatsG = totals.fatsG,
+        remKcal = remKcal,
+        remProtein = remProtein,
+        remCarbs = remCarbs,
+        remFats = remFats,
+        isFavorite = isFavorite
+    )
+
+    private fun scoreRawMacros(
+        kcal: Double,
+        proteinG: Double,
+        carbsG: Double,
+        fatsG: Double,
+        remKcal: Double,
+        remProtein: Double,
+        remCarbs: Double,
+        remFats: Double,
+        isFavorite: Boolean
     ): Double {
         var score = 0.0
         if (remProtein >= 8.0) {
-            val protCover = (totals.proteinG / remProtein).coerceIn(0.0, 1.2)
+            val protCover = (proteinG / remProtein).coerceIn(0.0, 1.2)
             score += protCover * 55.0
         }
-        val kcalFit = 1.0 - (abs(totals.kcal - remKcal.coerceAtMost(600.0)) / 650.0).coerceIn(0.0, 1.0)
+        val kcalFit = 1.0 - (abs(kcal - remKcal.coerceAtMost(600.0)) / 650.0).coerceIn(0.0, 1.0)
         score += kcalFit * 30.0
         if (remCarbs >= 15.0) {
-            score += (totals.carbsG / remCarbs).coerceIn(0.0, 1.0) * 10.0
+            score += (carbsG / remCarbs).coerceIn(0.0, 1.0) * 10.0
         }
-        if (totals.fatsG > remFats + 10.0) {
-            score -= (totals.fatsG - remFats) * 1.5
+        if (fatsG > remFats + 10.0) {
+            score -= (fatsG - remFats) * 1.5
         }
         if (isFavorite) score += 12.0
         return score
@@ -220,7 +283,11 @@ private fun nutrientPer100(focus: NutrientFocus, food: FoodItem): Double = when 
     NutrientFocus.CARBS -> food.per100.carbsG
     NutrientFocus.FATS -> food.per100.fatsG
     NutrientFocus.FIBER -> food.per100.fiberG
-    NutrientFocus.WATER -> if (food.isLiquid) food.hydrationContributionFactor * 100.0 else 0.0
+    NutrientFocus.WATER -> if (food.isLiquid && FoodSearchMatcher.isPureWater(food)) {
+        food.hydrationContributionFactor.coerceAtLeast(1.0) * 100.0
+    } else {
+        0.0
+    }
     NutrientFocus.CALCIUM -> food.per100.calciumMg
     NutrientFocus.IRON -> food.per100.ironMg
     NutrientFocus.VITAMIN_C -> food.per100.vitaminCMg

@@ -1,16 +1,20 @@
 package com.vitalpulse.app.ui.viewmodel
 
+import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vitalpulse.app.data.local.SecureUpdaterConfigStore
 import com.vitalpulse.app.data.repository.VitalPulseExtrasRepository
 import com.vitalpulse.app.data.repository.VitalPulseRepository
+import com.vitalpulse.app.data.vision.MealPhotoAnalysisResult
+import com.vitalpulse.app.data.vision.MealPhotoAnalyzer
 import com.vitalpulse.app.domain.calculator.FoodSearchMatcher
 import com.vitalpulse.app.domain.calculator.FridgeRecipeEngine
 import com.vitalpulse.app.domain.calculator.FridgeRecipeSuggestion
 import com.vitalpulse.app.domain.calculator.MacroGapSuggester
 import com.vitalpulse.app.domain.calculator.NumberFormatters
 import com.vitalpulse.app.domain.calculator.NutritionCalculator
+import com.vitalpulse.app.domain.calculator.sumStrictWaterNutrition
 import com.vitalpulse.app.domain.model.DailyPercentages
 import com.vitalpulse.app.domain.model.DailyTargets
 import com.vitalpulse.app.domain.model.DailyTaskInstance
@@ -42,6 +46,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -88,6 +93,7 @@ sealed interface NutritionSheetState {
     data object None : NutritionSheetState
     data class PickFood(val defaultMealSlot: MealSlot) : NutritionSheetState
     data class ScanBarcode(val defaultMealSlot: MealSlot) : NutritionSheetState
+    data class ScanMealPhoto(val defaultMealSlot: MealSlot) : NutritionSheetState
     data object CreateCustomFood : NutritionSheetState
 }
 
@@ -119,10 +125,14 @@ data class NutritionUiState(
     val prefillCustomBarcode: String? = null,
     val sheetState: NutritionSheetState = NutritionSheetState.None,
     val draftSelection: FoodDraftSelection? = null,
-    val impactPreview: NutrientImpactPreview? = null
+    val impactPreview: NutrientImpactPreview? = null,
+    val isAnalyzingMealPhoto: Boolean = false,
+    val mealPhotoResult: MealPhotoAnalysisResult? = null,
+    val hasGeminiKey: Boolean = false,
+    val precomputedFilteredLocalFoods: List<FoodItem>? = null
 ) {
     val filteredLocalFoods: List<FoodItem>
-        get() = FoodSearchMatcher.filterAndRank(
+        get() = precomputedFilteredLocalFoods ?: FoodSearchMatcher.filterAndRank(
             foods = allFoods,
             query = searchQuery,
             selectedCategory = selectedCategory
@@ -140,6 +150,10 @@ sealed interface NutritionAction {
     data class LookupBarcode(val barcode: String, val preferredSlot: MealSlot? = null) : NutritionAction
     data class OpenFoodPicker(val mealSlot: MealSlot) : NutritionAction
     data class OpenBarcodeScanner(val mealSlot: MealSlot) : NutritionAction
+    data class OpenMealPhotoScanner(val mealSlot: MealSlot) : NutritionAction
+    data class AnalyzeMealPhoto(val bitmap: Bitmap) : NutritionAction
+    data class ConfirmMealPhotoItems(val items: List<Pair<FoodItem, Double>>, val mealSlot: MealSlot) : NutritionAction
+    data class SaveGeminiVisionKey(val apiKey: String) : NutritionAction
     data class OpenCreateCustomFood(val prefillBarcode: String? = null) : NutritionAction
     data object CloseSheets : NutritionAction
     data class SelectFoodForDraft(val food: FoodItem, val mealSlot: MealSlot) : NutritionAction
@@ -185,6 +199,7 @@ sealed interface NutritionAction {
         val ingredientOverrides: Map<Int, Double> = emptyMap()
     ) : NutritionAction
     data class AddMissingRecipeItemsToShopping(val names: List<String>) : NutritionAction
+    data class AddWater(val deltaMl: Int, val bottleName: String? = null) : NutritionAction
 }
 
 sealed interface NutritionEvent {
@@ -196,7 +211,8 @@ sealed interface NutritionEvent {
 class NutritionViewModel @Inject constructor(
     private val repository: VitalPulseRepository,
     private val extrasRepository: VitalPulseExtrasRepository,
-    private val configStore: SecureUpdaterConfigStore
+    private val configStore: SecureUpdaterConfigStore,
+    private val mealPhotoAnalyzer: MealPhotoAnalyzer
 ) : ViewModel() {
 
     private val _selectedDate = MutableStateFlow(LocalDate.now())
@@ -210,6 +226,8 @@ class NutritionViewModel @Inject constructor(
     private val _draftSelection = MutableStateFlow<FoodDraftSelection?>(null)
     private val _selectedNutrientFocus = MutableStateFlow<NutrientFocus?>(null)
     private val _shoppingDaysAhead = MutableStateFlow(7)
+    private val _isAnalyzingMealPhoto = MutableStateFlow(false)
+    private val _mealPhotoResult = MutableStateFlow<MealPhotoAnalysisResult?>(null)
     private var autoSearchJob: Job? = null
 
     private val _events = Channel<NutritionEvent>(Channel.BUFFERED)
@@ -259,14 +277,36 @@ class NutritionViewModel @Inject constructor(
         SearchBundle(query, cat, remote, searching, err)
     }
 
-    private val sheetAndPrefillFlow = combine(
+    private val photoFlow = combine(
+        _isAnalyzingMealPhoto,
+        _mealPhotoResult,
+        configStore.hasGeminiKey
+    ) { analyzing, photoRes, hasKey ->
+        MealPhotoBundle(analyzing, photoRes, hasKey)
+    }
+
+    private val sheetBaseFlow = combine(
         _sheetState,
         _draftSelection,
         _prefillCustomBarcode,
-        _selectedNutrientFocus,
-        configStore.fridgePantryItems
-    ) { sheet, draft, barcode, nutrientFocus, fridge ->
-        UiOverlayBundle(sheet, draft, barcode, nutrientFocus, fridge)
+        _selectedNutrientFocus
+    ) { sheet, draft, barcode, nutrientFocus ->
+        UiSheetBaseBundle(sheet, draft, barcode, nutrientFocus)
+    }
+
+    private val sheetAndPrefillFlow = combine(
+        sheetBaseFlow,
+        configStore.fridgePantryItems,
+        photoFlow
+    ) { base, fridge, photo ->
+        UiOverlayBundle(
+            sheet = base.sheet,
+            draft = base.draft,
+            prefillBarcode = base.prefillBarcode,
+            nutrientFocus = base.nutrientFocus,
+            fridgeItems = fridge,
+            photo = photo
+        )
     }
 
     val uiState: StateFlow<NutritionUiState> = combine(
@@ -299,7 +339,7 @@ class NutritionViewModel @Inject constructor(
             isRestDay = extras.isRestDay,
             extraActiveKcal = effectiveExtraKcal
         )
-        val totals = consumedLogs.fold(NutritionTotals()) { acc, item -> acc + item.nutrition }
+        val totals = consumedLogs.sumStrictWaterNutrition()
         val pcts = NutritionCalculator.computeDailyPercentages(totals, targets)
         val suggestions = MacroGapSuggester.suggestOptions(
             targets = targets,
@@ -341,6 +381,12 @@ class NutritionViewModel @Inject constructor(
             )
         }
 
+        val filteredLocal = FoodSearchMatcher.filterAndRank(
+            foods = foods,
+            query = search.query,
+            selectedCategory = search.category
+        )
+
         NutritionUiState(
             selectedDate = date,
             targets = targets,
@@ -369,13 +415,18 @@ class NutritionViewModel @Inject constructor(
             prefillCustomBarcode = prefillBarcode,
             sheetState = sheet,
             draftSelection = draft,
-            impactPreview = impact
+            impactPreview = impact,
+            isAnalyzingMealPhoto = overlay.photo.analyzing,
+            mealPhotoResult = overlay.photo.result,
+            hasGeminiKey = overlay.photo.hasGeminiKey,
+            precomputedFilteredLocalFoods = filteredLocal
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = NutritionUiState()
-    )
+    }.flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = NutritionUiState()
+        )
 
     fun onAction(action: NutritionAction) {
         when (action) {
@@ -384,6 +435,10 @@ class NutritionViewModel @Inject constructor(
             is NutritionAction.SelectCategory,
             is NutritionAction.OpenFoodPicker,
             is NutritionAction.OpenBarcodeScanner,
+            is NutritionAction.OpenMealPhotoScanner,
+            is NutritionAction.AnalyzeMealPhoto,
+            is NutritionAction.ConfirmMealPhotoItems,
+            is NutritionAction.SaveGeminiVisionKey,
             is NutritionAction.OpenCreateCustomFood,
             NutritionAction.CloseSheets -> handleNavigationAndSheetAction(action)
             is NutritionAction.SelectFoodForDraft,
@@ -421,7 +476,8 @@ class NutritionViewModel @Inject constructor(
             is NutritionAction.RemoveFridgeIngredient,
             NutritionAction.ClearFridgeIngredients,
             is NutritionAction.LogFridgeRecipe,
-            is NutritionAction.AddMissingRecipeItemsToShopping -> handleShoppingAndPlanAction(action)
+            is NutritionAction.AddMissingRecipeItemsToShopping,
+            is NutritionAction.AddWater -> handleShoppingAndPlanAction(action)
         }
     }
 
@@ -458,6 +514,43 @@ class NutritionViewModel @Inject constructor(
                 _prefillCustomBarcode.value = null
                 _sheetState.value = NutritionSheetState.ScanBarcode(action.mealSlot)
             }
+            is NutritionAction.OpenMealPhotoScanner -> {
+                _selectedNutrientFocus.value = null
+                _mealPhotoResult.value = null
+                _isAnalyzingMealPhoto.value = false
+                _sheetState.value = NutritionSheetState.ScanMealPhoto(action.mealSlot)
+            }
+            is NutritionAction.AnalyzeMealPhoto -> viewModelScope.launch {
+                _isAnalyzingMealPhoto.value = true
+                _mealPhotoResult.value = mealPhotoAnalyzer.analyzeMealBitmap(
+                    bitmap = action.bitmap,
+                    allFoods = uiState.value.allFoods
+                )
+                _isAnalyzingMealPhoto.value = false
+            }
+            is NutritionAction.ConfirmMealPhotoItems -> viewModelScope.launch {
+                val curDate = _selectedDate.value
+                var count = 0
+                action.items.forEach { (food, gramsOrMl) ->
+                    val amount = gramsOrMl.coerceAtLeast(1.0)
+                    val unit = if (food.isLiquid) "ml" else "g"
+                    val label = "${NumberFormatters.formatClean(amount)} $unit"
+                    repository.logFoodIntake(
+                        date = curDate,
+                        mealSlot = action.mealSlot,
+                        food = food,
+                        amountGramsOrMl = amount,
+                        quantityLabel = label
+                    )
+                    count++
+                }
+                _sheetState.value = NutritionSheetState.None
+                _mealPhotoResult.value = null
+                _events.send(NutritionEvent.ShowMessage("$count aliment(s) de la photo ajoutés !"))
+            }
+            is NutritionAction.SaveGeminiVisionKey -> {
+                configStore.saveGeminiApiKey(action.apiKey)
+            }
             is NutritionAction.OpenCreateCustomFood -> {
                 _prefillCustomBarcode.value = action.prefillBarcode
                 _sheetState.value = NutritionSheetState.CreateCustomFood
@@ -466,6 +559,8 @@ class NutritionViewModel @Inject constructor(
                 _sheetState.value = NutritionSheetState.None
                 _draftSelection.value = null
                 _prefillCustomBarcode.value = null
+                _mealPhotoResult.value = null
+                _isAnalyzingMealPhoto.value = false
             }
             else -> Unit
         }
@@ -499,6 +594,7 @@ class NutritionViewModel @Inject constructor(
     }
 
     private fun initDraftForFood(food: FoodItem, mealSlot: MealSlot) {
+        val resolvedSlot = FoodSearchMatcher.resolveDrinkTargetSlot(food, mealSlot)
         val defaultUnit = when {
             food.isLiquid && (food.defaultServingAmount % 10.0 == 0.0) -> QuantityInputUnit.CENTILITERS
             food.defaultServingAmount != 100.0 -> QuantityInputUnit.PORTION
@@ -511,7 +607,7 @@ class NutritionViewModel @Inject constructor(
         }
         _draftSelection.value = FoodDraftSelection(
             food = food,
-            mealSlot = mealSlot,
+            mealSlot = resolvedSlot,
             inputUnit = defaultUnit,
             quantityText = defaultQty,
             isPlanned = _selectedDate.value.isAfter(LocalDate.now())
@@ -585,12 +681,11 @@ class NutritionViewModel @Inject constructor(
     private suspend fun saveAndSelectCustomFood(food: FoodItem) {
         val id = repository.saveCustomFood(food)
         val saved = food.copy(id = id)
-        _sheetState.value = NutritionSheetState.PickFood(
-            if (saved.isLiquid) MealSlot.BOISSON else MealSlot.COLLATION
-        )
+        val autoSlot = FoodSearchMatcher.resolveDrinkTargetSlot(saved, MealSlot.COLLATION)
+        _sheetState.value = NutritionSheetState.PickFood(autoSlot)
         _draftSelection.value = FoodDraftSelection(
             food = saved,
-            mealSlot = if (saved.isLiquid) MealSlot.BOISSON else MealSlot.COLLATION,
+            mealSlot = autoSlot,
             inputUnit = if (saved.isLiquid) QuantityInputUnit.CENTILITERS else QuantityInputUnit.PORTION,
             quantityText = if (saved.isLiquid) {
                 NumberFormatters.formatClean(saved.defaultServingAmount / 10.0)
@@ -668,7 +763,7 @@ class NutritionViewModel @Inject constructor(
             onSuccess = { item ->
                 if (item != null) {
                     _remoteResults.value = listOf(item)
-                    val slot = preferredSlot ?: if (item.isLiquid) MealSlot.BOISSON else MealSlot.DEJEUNER
+                    val slot = FoodSearchMatcher.resolveDrinkTargetSlot(item, preferredSlot ?: MealSlot.DEJEUNER)
                     _prefillCustomBarcode.value = null
                     _sheetState.value = NutritionSheetState.PickFood(slot)
                     initDraftForFood(item, slot)
@@ -700,9 +795,10 @@ class NutritionViewModel @Inject constructor(
                 if (sug.combo != null) {
                     repository.logMealCombo(_selectedDate.value, action.mealSlot, sug.combo)
                 } else if (sug.food != null) {
+                    val slot = FoodSearchMatcher.resolveDrinkTargetSlot(sug.food, action.mealSlot)
                     repository.logFoodIntake(
                         date = _selectedDate.value,
-                        mealSlot = action.mealSlot,
+                        mealSlot = slot,
                         food = sug.food,
                         amountGramsOrMl = sug.amountGramsOrMl,
                         quantityLabel = sug.servingLabel
@@ -849,6 +945,9 @@ class NutritionViewModel @Inject constructor(
                 }
                 _events.send(NutritionEvent.ShowMessage("${action.names.size} ingrédient(s) ajouté(s) aux Courses"))
             }
+            is NutritionAction.AddWater -> viewModelScope.launch {
+                repository.addWaterIntake(_selectedDate.value, action.deltaMl, action.bottleName)
+            }
             else -> Unit
         }
     }
@@ -861,12 +960,26 @@ class NutritionViewModel @Inject constructor(
         val shoppingDaysAhead: Int
     )
 
+    private data class UiSheetBaseBundle(
+        val sheet: NutritionSheetState,
+        val draft: FoodDraftSelection?,
+        val prefillBarcode: String?,
+        val nutrientFocus: NutrientFocus?
+    )
+
+    private data class MealPhotoBundle(
+        val analyzing: Boolean,
+        val result: MealPhotoAnalysisResult?,
+        val hasGeminiKey: Boolean
+    )
+
     private data class UiOverlayBundle(
         val sheet: NutritionSheetState,
         val draft: FoodDraftSelection?,
         val prefillBarcode: String?,
         val nutrientFocus: NutrientFocus?,
-        val fridgeItems: List<FridgePantryItem>
+        val fridgeItems: List<FridgePantryItem>,
+        val photo: MealPhotoBundle
     )
 
     private data class NutritionDataBundle(

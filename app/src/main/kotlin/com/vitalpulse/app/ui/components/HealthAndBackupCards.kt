@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.SaveAlt
@@ -60,7 +60,7 @@ fun HealthConnectLocalCard(
 
     VitalCard(modifier = modifier, borderColor = WaterCyan.copy(alpha = 0.4f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.DirectionsWalk, contentDescription = null, tint = WaterCyan)
+            Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, contentDescription = null, tint = WaterCyan)
             Spacer(modifier = Modifier.width(8.dp))
             Text("Health Connect (100% sur appareil)", style = MaterialTheme.typography.titleMedium)
         }

@@ -232,4 +232,68 @@ class MacroGapAndShoppingTest {
         )
         assertTrue(replacement != null && replacement.name != toSwap.name)
     }
+
+    @Test
+    fun `nutrient focus suggester scales to 15k foods cleanly and water focus keeps only pure water`() {
+        val targets = NutritionCalculator.calculateDailyTargets(UserProfile(weightKg = 74.0))
+        val crystal = FoodItem(
+            id = 99990L,
+            externalKey = "eau_plate_cristaline",
+            name = "Eau de source naturelle",
+            brand = "Cristaline",
+            category = FoodCategory.BOISSON,
+            isLiquid = true,
+            defaultServingName = "1 verre (25 cl)",
+            defaultServingAmount = 250.0,
+            hydrationContributionFactor = 1.0,
+            per100 = NutritionPer100(kcal = 0.0)
+        )
+        val soda = FoodItem(
+            id = 99991L,
+            name = "Coca-Cola",
+            brand = "Coca-Cola",
+            category = FoodCategory.BOISSON,
+            isLiquid = true,
+            defaultServingName = "1 canette (33 cl)",
+            defaultServingAmount = 330.0,
+            hydrationContributionFactor = 0.85,
+            per100 = NutritionPer100(kcal = 42.0, carbsG = 10.6, sugarsG = 10.6)
+        )
+        val largeCatalog = (1..15_000).map { idx ->
+            FoodItem(
+                id = idx.toLong(),
+                name = "Aliment test $idx",
+                category = FoodCategory.FECULENT,
+                defaultServingAmount = 100.0,
+                per100 = NutritionPer100(
+                    kcal = 120.0 + (idx % 200),
+                    proteinG = (idx % 30).toDouble(),
+                    carbsG = 20.0,
+                    vitaminCMg = if (idx % 500 == 0) 90.0 else 0.0
+                )
+            )
+        } + listOf(crystal, soda)
+
+        val t0 = System.nanoTime()
+        val waterSugs = MacroGapSuggester.suggestForNutrient(
+            focus = com.vitalpulse.app.domain.model.NutrientFocus.WATER,
+            targets = targets,
+            currentTotals = NutritionTotals(waterMl = 500),
+            foods = largeCatalog,
+            limit = 10
+        )
+        val proteinSugs = MacroGapSuggester.suggestForNutrient(
+            focus = com.vitalpulse.app.domain.model.NutrientFocus.PROTEIN,
+            targets = targets,
+            currentTotals = NutritionTotals(kcal = 900.0, proteinG = 40.0),
+            foods = largeCatalog,
+            limit = 15
+        )
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+
+        assertEquals(1, waterSugs.size)
+        assertEquals("Eau de source naturelle", waterSugs.first().title)
+        assertEquals(15, proteinSugs.size)
+        assertTrue("Expected < 2000 ms for 15k suggestions, got ${elapsedMs}ms", elapsedMs < 2000L)
+    }
 }

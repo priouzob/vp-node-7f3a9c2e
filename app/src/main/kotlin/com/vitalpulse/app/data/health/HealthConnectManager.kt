@@ -44,14 +44,15 @@ class HealthConnectManager @Inject constructor(
     }
 
     suspend fun refreshTodayActivity(): HealthDailyActivity {
+        val existing = configStore.getCurrentTodayActivity()
         val available = isAvailable()
         if (!available) {
-            val unavailable = HealthDailyActivity(sdkAvailable = false, permissionsGranted = false)
+            val unavailable = existing.copy(sdkAvailable = false, permissionsGranted = false)
             configStore.recordHealthActivity(unavailable)
             return unavailable
         }
         val client = getClientOrNull() ?: run {
-            val unavailable = HealthDailyActivity(sdkAvailable = false, permissionsGranted = false)
+            val unavailable = existing.copy(sdkAvailable = false, permissionsGranted = false)
             configStore.recordHealthActivity(unavailable)
             return unavailable
         }
@@ -61,10 +62,9 @@ class HealthConnectManager @Inject constructor(
         }.getOrDefault(false)
 
         if (!granted) {
-            val state = HealthDailyActivity(
+            val state = existing.copy(
                 sdkAvailable = true,
-                permissionsGranted = false,
-                lastSyncMillis = System.currentTimeMillis()
+                permissionsGranted = false
             )
             configStore.recordHealthActivity(state)
             return state
@@ -92,14 +92,14 @@ class HealthConnectManager @Inject constructor(
                 ?.roundToInt()
                 ?: estimateActiveKcalFromSteps(steps)
             HealthDailyActivity(
-                steps = steps.coerceAtLeast(0L),
-                activeKcal = activeEnergyKcal.coerceAtLeast(0),
+                steps = maxOf(steps.coerceAtLeast(0L), existing.steps),
+                activeKcal = maxOf(activeEnergyKcal.coerceAtLeast(0), existing.activeKcal),
                 lastSyncMillis = System.currentTimeMillis(),
                 sdkAvailable = true,
                 permissionsGranted = true
             )
         }.getOrElse {
-            configStore.healthActivity.value.copy(
+            existing.copy(
                 sdkAvailable = true,
                 permissionsGranted = true,
                 lastSyncMillis = System.currentTimeMillis()

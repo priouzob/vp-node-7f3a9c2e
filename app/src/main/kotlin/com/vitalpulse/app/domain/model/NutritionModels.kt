@@ -28,7 +28,8 @@ enum class MealSlot(val labelFr: String, val sortOrder: Int) {
     DEJEUNER("Déjeuner", 1),
     COLLATION("Collation", 2),
     DINER("Dîner", 3),
-    BOISSON("Boissons & Hydratation", 4)
+    EAU("Eau", 4),
+    BOISSON("Boissons", 5)
 }
 
 @Serializable

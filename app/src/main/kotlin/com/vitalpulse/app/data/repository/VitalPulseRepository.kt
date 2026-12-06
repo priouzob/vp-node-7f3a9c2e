@@ -8,10 +8,12 @@ import com.vitalpulse.app.data.local.mapper.toDomain
 import com.vitalpulse.app.data.local.mapper.toEntity
 import com.vitalpulse.app.data.local.seed.CuratedDataSeeder
 import com.vitalpulse.app.data.remote.OpenFoodFactsClient
+import com.vitalpulse.app.domain.calculator.FoodSearchMatcher
 import com.vitalpulse.app.domain.calculator.GoalProgressEvaluator
 import com.vitalpulse.app.domain.calculator.NumberFormatters
 import com.vitalpulse.app.domain.calculator.NutritionCalculator
 import com.vitalpulse.app.domain.calculator.SchedulePlannerEngine
+import com.vitalpulse.app.domain.calculator.pureWaterMl
 import com.vitalpulse.app.domain.model.DailyTaskInstance
 import com.vitalpulse.app.domain.model.DayBlueprint
 import com.vitalpulse.app.domain.model.DayOverride
@@ -161,10 +163,16 @@ class VitalPulseRepository @Inject constructor(
     ): Long = withContext(ioDispatcher) {
         seeder.ensureSeeded()
         val savedFood = if (food.id == 0L) cacheRemoteFood(food) else food
-        val computed = NutritionCalculator.computeFoodNutrition(savedFood, amountGramsOrMl)
+        val resolvedSlot = FoodSearchMatcher.resolveDrinkTargetSlot(savedFood, mealSlot)
+        val rawComputed = NutritionCalculator.computeFoodNutrition(savedFood, amountGramsOrMl)
+        val computed = if (FoodSearchMatcher.isDrink(savedFood) && !FoodSearchMatcher.isPureWater(savedFood)) {
+            rawComputed.copy(waterMl = 0)
+        } else {
+            rawComputed
+        }
         val entry = FoodLogEntry(
             dateEpochDay = date.toEpochDay(),
-            mealSlot = mealSlot,
+            mealSlot = resolvedSlot,
             foodId = savedFood.id,
             foodNameSnapshot = savedFood.name,
             brandSnapshot = savedFood.brand,
@@ -190,21 +198,36 @@ class VitalPulseRepository @Inject constructor(
         widgetRefresher.refreshWidgets()
     }
 
-    suspend fun addWaterIntake(date: LocalDate, deltaMl: Int) = withContext(ioDispatcher) {
+    suspend fun addWaterIntake(
+        date: LocalDate,
+        deltaMl: Int,
+        bottleName: String? = null
+    ) = withContext(ioDispatcher) {
         seeder.ensureSeeded()
         if (deltaMl == 0) return@withContext
         val epochDay = date.toEpochDay()
         ensureTasksGeneratedForDate(date)
 
         if (deltaMl > 0) {
-            val waterFood = foodDao.getFoodByExternalKey("eau_plate_cristaline")?.toDomain()
+            val cleanBottle = bottleName?.trim()?.takeIf { it.isNotBlank() }
+            val waterFood = if (cleanBottle == null) {
+                foodDao.getFoodByExternalKey("eau_robinet")?.toDomain()
+            } else {
+                null
+            }
             val label = NumberFormatters.formatMlOrCl(deltaMl)
+            val snapshotName = if (cleanBottle != null) {
+                "Eau en bouteille · $cleanBottle ($label)"
+            } else {
+                "Eau du robinet ($label)"
+            }
+            val snapshotBrand = cleanBottle ?: "Eau du robinet"
             val entry = FoodLogEntry(
                 dateEpochDay = epochDay,
-                mealSlot = MealSlot.BOISSON,
+                mealSlot = MealSlot.EAU,
                 foodId = waterFood?.id,
-                foodNameSnapshot = "Eau ($label)",
-                brandSnapshot = "Hydratation rapide",
+                foodNameSnapshot = snapshotName,
+                brandSnapshot = snapshotBrand,
                 quantityLabel = label,
                 amountGramsOrMl = deltaMl.toDouble(),
                 isLiquid = true,
@@ -245,7 +268,7 @@ class VitalPulseRepository @Inject constructor(
             .filter { it.taskType == TaskType.HYDRATION }
         val totalWaterToday = foodDao.getLogsForDateOnce(epochDay)
             .filter { !it.isPlanned }
-            .sumOf { it.waterMl }
+            .sumOf { it.toDomain().pureWaterMl() }
         for (task in hydrationTasks) {
             val newVal = totalWaterToday.toDouble().coerceAtLeast(0.0)
             val done = newVal >= task.targetValue
@@ -324,7 +347,9 @@ class VitalPulseRepository @Inject constructor(
                 dayOverride = dayOverride
             )
             if (missing.isNotEmpty()) {
-                val totalWater = foodDao.getLogsForDateOnce(epochDay).filter { !it.isPlanned }.sumOf { it.waterMl }
+                val totalWater = foodDao.getLogsForDateOnce(epochDay)
+                    .filter { !it.isPlanned }
+                    .sumOf { it.toDomain().pureWaterMl() }
                 val synced = missing.map { inst ->
                     if (inst.taskType == TaskType.HYDRATION && totalWater > 0) {
                         val done = totalWater >= inst.targetValue
@@ -438,7 +463,10 @@ class VitalPulseRepository @Inject constructor(
         val foodEntity = task.linkedFoodId?.let { foodDao.getFoodById(it) } ?: return task
         val food = foodEntity.toDomain()
         val amount = task.linkedFoodAmountGramsOrMl ?: task.targetValue
-        val mealSlot = task.linkedMealSlot ?: if (food.isLiquid) MealSlot.BOISSON else MealSlot.COLLATION
+        val mealSlot = FoodSearchMatcher.resolveDrinkTargetSlot(
+            food = food,
+            requestedSlot = task.linkedMealSlot ?: MealSlot.COLLATION
+        )
 
         return if (task.isCompleted && task.linkedFoodEntryId == null) {
             val entryId = logFoodIntake(
@@ -642,7 +670,7 @@ class VitalPulseRepository @Inject constructor(
         val logs = foodDao.getLogsForDateOnce(epochDay).map { it.toDomain() }.filter { !it.isPlanned }
         val tasks = plannerDao.getTasksForDateOnce(epochDay).map { it.toDomain() }.filter { !it.isSkippedForRest }
 
-        val waterToday = logs.sumOf { it.nutrition.waterMl }
+        val waterToday = logs.sumOf { it.pureWaterMl() }
         val proteinToday = logs.sumOf { it.nutrition.proteinG }
         val kcalToday = logs.sumOf { it.nutrition.kcal }
         val completedTasks = tasks.count { it.isCompleted }
@@ -891,7 +919,7 @@ class VitalPulseRepository @Inject constructor(
         val sourceEntries = foodDao.getLogsForDateOnce(sourceDate.toEpochDay())
             .map { it.toDomain() }
             .filter { slotFilter == null || it.mealSlot == slotFilter }
-            .filter { !(it.mealSlot == MealSlot.BOISSON && it.nutrition.kcal == 0.0) }
+            .filter { !((it.mealSlot == MealSlot.EAU || it.mealSlot == MealSlot.BOISSON) && it.nutrition.kcal == 0.0) }
         if (sourceEntries.isEmpty()) return@withContext 0
 
         val now = System.currentTimeMillis()
@@ -953,7 +981,7 @@ class VitalPulseRepository @Inject constructor(
             .map { it.toDomain() }
             .filter { !it.isSkippedForRest }
         val kcalToday = logs.sumOf { it.nutrition.kcal }.toInt()
-        val waterToday = logs.sumOf { it.nutrition.waterMl }
+        val waterToday = logs.sumOf { it.pureWaterMl() }
         WidgetTodaySnapshot(
             kcalToday = kcalToday,
             targetKcal = targets.targetKcal,
@@ -981,7 +1009,7 @@ class VitalPulseRepository @Inject constructor(
             it.goalType == GoalType.DAILY_STREAK && !it.isCompleted && it.lastCheckedEpochDay != epochDay
         }
         ReminderCheckSnapshot(
-            waterLoggedTodayMl = logs.sumOf { it.nutrition.waterMl },
+            waterLoggedTodayMl = logs.sumOf { it.pureWaterMl() },
             targetWaterMl = targets.waterMl,
             pendingActiveTasksCount = tasks.size,
             uncheckedDailyStreaksCount = uncheckedStreaks

@@ -1,5 +1,6 @@
 package com.vitalpulse.app.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,11 +45,13 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vitalpulse.app.ui.components.AdaptiveTaskCard
 import com.vitalpulse.app.ui.components.CalorieHeroCard
 import com.vitalpulse.app.ui.components.HydrationQuickCard
 import com.vitalpulse.app.ui.components.SectionHeader
+import com.vitalpulse.app.ui.components.StepsQuickCard
 import com.vitalpulse.app.ui.components.VitalCard
 import com.vitalpulse.app.ui.components.WeekDayStrip
 import com.vitalpulse.app.ui.components.WorkoutRestTimerCard
@@ -77,6 +80,11 @@ fun TodayScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = LocalHapticFeedback.current
+    val healthPermissionLauncher = rememberLauncherForActivityResult(
+        contract = PermissionController.createRequestPermissionResultContract()
+    ) { granted ->
+        viewModel.onAction(TodayAction.OnHealthPermissionsResult(granted))
+    }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -96,6 +104,13 @@ fun TodayScreen(
         onAction = viewModel::onAction,
         onNavigateToNutrition = onNavigateToNutrition,
         onNavigateToProfileUpdates = onNavigateToProfileUpdates,
+        onRequestHealthSync = {
+            if (state.healthActivity.sdkAvailable && !state.healthActivity.permissionsGranted) {
+                healthPermissionLauncher.launch(viewModel.requiredHealthPermissions)
+            } else {
+                viewModel.onAction(TodayAction.SyncHealthConnect)
+            }
+        },
         modifier = modifier
     )
 }
@@ -107,7 +122,8 @@ fun TodayScreenContent(
     onAction: (TodayAction) -> Unit,
     onNavigateToNutrition: () -> Unit,
     onNavigateToProfileUpdates: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRequestHealthSync: () -> Unit = { onAction(TodayAction.SyncHealthConnect) }
 ) {
     val dateFormatter = remember { DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH) }
     val today = LocalDate.now()
@@ -249,7 +265,7 @@ fun TodayScreenContent(
                         if (isRestDay) "Repos (${state.profile.restDayKcalDeltaPct}%)"
                         else "Sport (+${state.profile.trainingDayKcalDeltaPct}%)"
                     } else null
-                    val healthTag = if (state.healthActivity.permissionsGranted && state.healthActivity.steps > 0) {
+                    val healthTag = if (state.healthActivity.steps > 0L) {
                         "${state.healthActivity.steps} pas · +${state.healthActivity.activeKcal} kcal"
                     } else null
                     CalorieHeroCard(
@@ -266,7 +282,19 @@ fun TodayScreenContent(
                     HydrationQuickCard(
                         waterMl = state.intakeTotals.waterMl,
                         targetWaterMl = state.targets.waterMl,
-                        onAddWater = { onAction(TodayAction.AddWater(it)) }
+                        onAddWater = { onAction(TodayAction.AddWater(it)) },
+                        onAddBottleWater = { ml, bottle ->
+                            onAction(TodayAction.AddWater(deltaMl = ml, bottleName = bottle))
+                        }
+                    )
+                }
+
+                item(key = "steps_card", contentType = "steps") {
+                    StepsQuickCard(
+                        healthActivity = state.healthActivity,
+                        onAdjustSteps = { onAction(TodayAction.AdjustSteps(it)) },
+                        onSetSteps = { onAction(TodayAction.SetSteps(it)) },
+                        onSyncOrConnectHealth = onRequestHealthSync
                     )
                 }
 

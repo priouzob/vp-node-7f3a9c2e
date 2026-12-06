@@ -2,13 +2,17 @@ package com.vitalpulse.app.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vitalpulse.app.data.health.HealthConnectManager
 import com.vitalpulse.app.data.local.SecureUpdaterConfigStore
 import com.vitalpulse.app.data.repository.GitHubUpdaterRepository
 import com.vitalpulse.app.data.repository.VitalPulseExtrasRepository
 import com.vitalpulse.app.data.repository.VitalPulseRepository
+import com.vitalpulse.app.domain.calculator.FoodSearchMatcher
 import com.vitalpulse.app.domain.calculator.NumberFormatters
 import com.vitalpulse.app.domain.calculator.NutritionCalculator
 import com.vitalpulse.app.domain.calculator.SchedulePlannerEngine
+import com.vitalpulse.app.domain.calculator.pureWaterMl
+import com.vitalpulse.app.domain.calculator.sumStrictWaterNutrition
 import com.vitalpulse.app.domain.model.DailyPercentages
 import com.vitalpulse.app.domain.model.DailyTargets
 import com.vitalpulse.app.domain.model.DailyTaskInstance
@@ -36,6 +40,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -100,7 +105,11 @@ data class TodayUiState(
 sealed interface TodayAction {
     data class SelectDate(val date: LocalDate) : TodayAction
     data class SelectFilter(val filter: TaskFilterTab) : TodayAction
-    data class AddWater(val deltaMl: Int) : TodayAction
+    data class AddWater(val deltaMl: Int, val bottleName: String? = null) : TodayAction
+    data class AdjustSteps(val deltaSteps: Long) : TodayAction
+    data class SetSteps(val steps: Long) : TodayAction
+    data object SyncHealthConnect : TodayAction
+    data class OnHealthPermissionsResult(val granted: Set<String>) : TodayAction
     data class ToggleTask(val taskId: Long) : TodayAction
     data class IncrementTask(val taskId: Long, val delta: Double) : TodayAction
     data class DeleteTask(val taskId: Long) : TodayAction
@@ -150,7 +159,8 @@ class TodayViewModel @Inject constructor(
     private val repository: VitalPulseRepository,
     private val extrasRepository: VitalPulseExtrasRepository,
     updaterRepository: GitHubUpdaterRepository,
-    configStore: SecureUpdaterConfigStore
+    private val configStore: SecureUpdaterConfigStore,
+    private val healthConnectManager: HealthConnectManager
 ) : ViewModel() {
 
     private val _selectedDate = MutableStateFlow(LocalDate.now())
@@ -162,6 +172,14 @@ class TodayViewModel @Inject constructor(
 
     private val _events = Channel<TodayEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
+    val requiredHealthPermissions: Set<String>
+        get() = healthConnectManager.requiredPermissions
+
+    init {
+        viewModelScope.launch {
+            healthConnectManager.refreshTodayActivity()
+        }
+    }
 
     private val dayDataFlow = _selectedDate.flatMapLatest { date ->
         val weekStart = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -231,7 +249,7 @@ class TodayViewModel @Inject constructor(
             extraActiveKcal = effectiveExtraKcal
         )
         val consumedLogs = day.logs.filter { !it.isPlanned }
-        val totals = consumedLogs.fold(NutritionTotals()) { acc, item -> acc + item.nutrition }
+        val totals = consumedLogs.sumStrictWaterNutrition()
         val pcts = NutritionCalculator.computeDailyPercentages(totals, targets)
 
         val foodById = foods.associateBy { it.id }
@@ -248,7 +266,7 @@ class TodayViewModel @Inject constructor(
                 isRestDay = overridesByDay[epoch]?.isRestDay == true,
                 totalTasks = dTasks.size,
                 completedTasks = dTasks.count { it.isCompleted },
-                waterMl = dLogs.sumOf { it.nutrition.waterMl },
+                waterMl = dLogs.sumOf { it.pureWaterMl() },
                 kcal = dLogs.sumOf { it.nutrition.kcal }.roundToInt()
             )
         }
@@ -283,11 +301,12 @@ class TodayViewModel @Inject constructor(
             healthActivity = health,
             restDayCyclingActive = profile.restDayCalorieCyclingEnabled && profile.customCaloriesKcal == null
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = TodayUiState()
-    )
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = TodayUiState()
+        )
 
     fun onAction(action: TodayAction) {
         when (action) {
@@ -296,7 +315,25 @@ class TodayViewModel @Inject constructor(
             is TodayAction.OpenSheet -> _sheetState.value = action.sheet
             TodayAction.CloseSheet -> _sheetState.value = TodaySheetState.None
             is TodayAction.AddWater -> viewModelScope.launch {
-                repository.addWaterIntake(_selectedDate.value, action.deltaMl)
+                repository.addWaterIntake(_selectedDate.value, action.deltaMl, action.bottleName)
+            }
+            is TodayAction.AdjustSteps -> {
+                configStore.adjustTodayManualSteps(action.deltaSteps)
+            }
+            is TodayAction.SetSteps -> {
+                configStore.setTodayManualSteps(action.steps)
+            }
+            TodayAction.SyncHealthConnect -> viewModelScope.launch {
+                val res = healthConnectManager.refreshTodayActivity()
+                val msg = when {
+                    !res.sdkAvailable -> "Health Connect non disponible — ajoutez vos pas manuellement ci-dessus."
+                    !res.permissionsGranted -> "Autorisez Health Connect pour synchroniser automatiquement vos pas."
+                    else -> "${res.steps} pas synchronisés (+${res.activeKcal} kcal actives)"
+                }
+                _events.send(TodayEvent.ShowMessage(msg))
+            }
+            is TodayAction.OnHealthPermissionsResult -> viewModelScope.launch {
+                healthConnectManager.refreshTodayActivity()
             }
             is TodayAction.ToggleTask -> viewModelScope.launch {
                 repository.toggleTaskCompleted(action.taskId)
@@ -332,7 +369,9 @@ class TodayViewModel @Inject constructor(
                         linkedFoodId = action.linkedFood?.id,
                         linkedFoodName = action.linkedFood?.name,
                         linkedFoodAmountGramsOrMl = action.linkedFoodAmount,
-                        linkedMealSlot = if (action.linkedFood?.isLiquid == true) MealSlot.BOISSON else MealSlot.COLLATION,
+                        linkedMealSlot = action.linkedFood?.let {
+                            FoodSearchMatcher.resolveDrinkTargetSlot(it, MealSlot.COLLATION)
+                        } ?: MealSlot.COLLATION,
                         daysOfWeekMask = action.recurringMask,
                         skipOnRestDays = action.skipOnRestDays,
                         scheduledTime = action.scheduledTime?.takeIf { it.isNotBlank() }
@@ -353,7 +392,9 @@ class TodayViewModel @Inject constructor(
                         linkedFoodId = action.linkedFood?.id,
                         linkedFoodName = action.linkedFood?.name,
                         linkedFoodAmountGramsOrMl = action.linkedFoodAmount,
-                        linkedMealSlot = if (action.linkedFood?.isLiquid == true) MealSlot.BOISSON else MealSlot.COLLATION,
+                        linkedMealSlot = action.linkedFood?.let {
+                            FoodSearchMatcher.resolveDrinkTargetSlot(it, MealSlot.COLLATION)
+                        } ?: MealSlot.COLLATION,
                         skipOnRestDays = action.skipOnRestDays,
                         scheduledTime = action.scheduledTime?.takeIf { it.isNotBlank() }
                     )

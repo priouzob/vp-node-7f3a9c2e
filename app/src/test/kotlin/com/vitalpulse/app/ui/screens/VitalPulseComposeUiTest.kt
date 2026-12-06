@@ -322,4 +322,53 @@ class VitalPulseComposeUiTest {
         }
         composeRule.onNodeWithText("Régularité sur 16 semaines").assertIsDisplayed()
     }
+
+    @Test
+    fun todayScreen_displaysStepsCardAndPureWaterWithBottleButton() {
+        val captured = mutableListOf<TodayAction>()
+        val targets = NutritionCalculator.calculateDailyTargets(UserProfile())
+        composeRule.setContent {
+            VitalPulseTheme(darkTheme = true) {
+                TodayScreenContent(
+                    state = TodayUiState(isLoading = false, targets = targets),
+                    snackbarHostState = SnackbarHostState(),
+                    onAction = { captured += it },
+                    onNavigateToNutrition = {},
+                    onNavigateToProfileUpdates = {}
+                )
+            }
+        }
+
+        composeRule.onNode(verticalListMatcher).performScrollToNode(hasText("Eau pure"))
+        composeRule.onNodeWithText("Bouteille...").assertIsDisplayed()
+        composeRule.onNode(verticalListMatcher).performScrollToNode(hasText("Pas du jour"))
+        composeRule.onNodeWithText("+2 500").performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(captured.any { it is TodayAction.AdjustSteps && it.deltaSteps == 2500L })
+    }
+
+    @Test
+    fun nutritionScreen_displaysPhotoRepasAndSeparateWaterAndDrinksSlots() {
+        val captured = mutableListOf<NutritionAction>()
+        val targets = NutritionCalculator.calculateDailyTargets(UserProfile())
+        composeRule.setContent {
+            VitalPulseTheme(darkTheme = true) {
+                NutritionScreenContent(
+                    state = NutritionUiState(targets = targets),
+                    snackbarHostState = SnackbarHostState(),
+                    onAction = { captured += it }
+                )
+            }
+        }
+
+        composeRule.onNode(verticalListMatcher).performScrollToNode(hasText("Photo repas"))
+        composeRule.onNodeWithText("Photo repas").performClick()
+        composeRule.waitForIdle()
+        assertTrue(captured.any { it is NutritionAction.OpenMealPhotoScanner })
+
+        composeRule.onNode(verticalListMatcher).performScrollToNode(hasText("Boissons"))
+        composeRule.onNodeWithText("Boissons").assertIsDisplayed()
+        composeRule.onNodeWithText("Eau").assertIsDisplayed()
+    }
 }

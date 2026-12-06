@@ -58,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,7 +69,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vitalpulse.app.domain.calculator.FoodExclusionMatcher
+import com.vitalpulse.app.domain.calculator.FoodSearchMatcher
 import com.vitalpulse.app.domain.calculator.MacroGapSuggester
+import kotlinx.coroutines.launch
 import com.vitalpulse.app.domain.calculator.NumberFormatters
 import com.vitalpulse.app.domain.model.DailyTargets
 import com.vitalpulse.app.domain.model.FoodItem
@@ -129,7 +132,9 @@ fun MacroGapSuggestionsCard(
                 }
                 FilledTonalButton(
                     onClick = {
-                        val slot = sug.combo?.defaultMealSlot ?: if (sug.food?.isLiquid == true) MealSlot.BOISSON else MealSlot.COLLATION
+                        val slot = sug.combo?.defaultMealSlot ?: sug.food?.let {
+                            FoodSearchMatcher.resolveDrinkTargetSlot(it, MealSlot.COLLATION)
+                        } ?: MealSlot.COLLATION
                         onAddSuggestion(sug, slot)
                     },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
@@ -155,11 +160,15 @@ fun NutrientFocusBottomSheet(
     onCustomizeFood: (FoodItem, MealSlot) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
     val consumeSheetDrag = rememberConsumeSheetVerticalDragConnection()
     var selectedSlot by remember(focus) {
         mutableStateOf(
-            if (focus == NutrientFocus.WATER) MealSlot.BOISSON else MealSlot.COLLATION
+            if (focus == NutrientFocus.WATER) MealSlot.EAU else MealSlot.COLLATION
         )
+    }
+    val closeAnimated: () -> Unit = {
+        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
     }
     val currentVal = MacroGapSuggester.currentForFocus(focus, totals)
     val targetVal = MacroGapSuggester.targetForFocus(focus, targets)
@@ -207,7 +216,10 @@ fun NutrientFocusBottomSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(
+                    onClick = closeAnimated,
+                    modifier = Modifier.size(48.dp)
+                ) {
                     Icon(Icons.Rounded.Close, contentDescription = "Fermer")
                 }
             }
@@ -221,8 +233,12 @@ fun NutrientFocusBottomSheet(
                 accentColor = accentColor
             )
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(MealSlot.entries, key = { it.name }) { slot ->
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                MealSlot.entries.forEach { slot ->
                     FilterChip(
                         selected = selectedSlot == slot,
                         onClick = { selectedSlot = slot },
@@ -263,8 +279,10 @@ fun NutrientFocusBottomSheet(
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable {
                                         sug.food?.let { food ->
-                                            onDismiss()
-                                            onCustomizeFood(food, selectedSlot)
+                                            scope.launch { sheetState.hide() }.invokeOnCompletion {
+                                                onDismiss()
+                                                onCustomizeFood(food, selectedSlot)
+                                            }
                                         }
                                     }
                             ) {

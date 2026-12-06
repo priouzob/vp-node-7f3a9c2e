@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -55,6 +57,7 @@ import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -110,9 +113,11 @@ import com.vitalpulse.app.domain.model.MealSlot
 import com.vitalpulse.app.domain.model.NutrientFocus
 import com.vitalpulse.app.domain.model.NutritionPer100
 import com.vitalpulse.app.ui.components.BarcodeScannerDialog
+import com.vitalpulse.app.ui.components.BottleWaterDialog
 import com.vitalpulse.app.ui.components.FridgeRecipesBottomSheet
 import com.vitalpulse.app.ui.components.MacroGapSuggestionsCard
 import com.vitalpulse.app.ui.components.MacroProgressBar
+import com.vitalpulse.app.ui.components.MealPhotoScannerDialog
 import com.vitalpulse.app.ui.components.NutrientFocusBottomSheet
 import com.vitalpulse.app.ui.components.NutritionOcrScannerDialog
 import com.vitalpulse.app.ui.components.PlannedMealsCard
@@ -167,6 +172,7 @@ fun NutritionScreen(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NutritionScreenContent(
     state: NutritionUiState,
@@ -183,6 +189,7 @@ fun NutritionScreenContent(
     var comboNameInput by remember { mutableStateOf("") }
     var showShoppingSheet by remember { mutableStateOf(false) }
     var showFridgeSheet by remember { mutableStateOf(false) }
+    var showBottleWaterDialog by remember { mutableStateOf(false) }
 
     saveComboForSlot?.let { slotToSave ->
         AlertDialog(
@@ -308,6 +315,15 @@ fun NutritionScreenContent(
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(
+                                onClick = { onAction(NutritionAction.OpenMealPhotoScanner(MealSlot.DEJEUNER)) }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CameraAlt,
+                                    contentDescription = "Prendre en photo un repas",
+                                    tint = PulseOrange
+                                )
+                            }
+                            IconButton(
                                 onClick = { onAction(NutritionAction.OpenBarcodeScanner(MealSlot.DEJEUNER)) }
                             ) {
                                 Icon(
@@ -350,11 +366,17 @@ fun NutritionScreenContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            TextButton(onClick = { showMicroDetails = !showMicroDetails }) {
+                            FilledTonalButton(
+                                onClick = { showMicroDetails = !showMicroDetails },
+                                modifier = Modifier.heightIn(min = 44.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
                                 Text(if (showMicroDetails) "Masquer micros" else "Détails & micros")
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
                                     imageVector = if (showMicroDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                    contentDescription = null
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -398,7 +420,7 @@ fun NutritionScreenContent(
                                 onClick = { onAction(NutritionAction.OpenNutrientFocus(NutrientFocus.FIBER)) }
                             )
                             MacroProgressBar(
-                                label = "Hydratation",
+                                label = "Eau pure",
                                 current = state.totals.waterMl.toDouble(),
                                 target = state.targets.waterMl.toDouble(),
                                 unit = "ml",
@@ -492,6 +514,16 @@ fun NutritionScreenContent(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        item(key = "act_photo_meal") {
+                            FilledTonalButton(
+                                onClick = { onAction(NutritionAction.OpenMealPhotoScanner(MealSlot.DEJEUNER)) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp), tint = PulseOrange)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Photo repas", maxLines = 1, softWrap = false)
+                            }
+                        }
                         item(key = "act_copy_yesterday") {
                             OutlinedButton(
                                 onClick = { onAction(NutritionAction.CopyYesterdayMeals(null)) },
@@ -569,11 +601,28 @@ fun NutritionScreenContent(
                         MealSlot.DEJEUNER -> Icons.Rounded.Restaurant to PulseOrange
                         MealSlot.COLLATION -> Icons.Rounded.Cookie to CarbsViolet
                         MealSlot.DINER -> Icons.Rounded.NightsStay to MicroTeal
-                        MealSlot.BOISSON -> Icons.Rounded.LocalDrink to WaterCyan
+                        MealSlot.EAU -> Icons.Rounded.WaterDrop to WaterCyan
+                        MealSlot.BOISSON -> Icons.Rounded.LocalDrink to CarbsViolet
+                    }
+                    val slotSubtitle = when {
+                        slot == MealSlot.EAU -> {
+                            "${NumberFormatters.formatMlOrCl(state.totals.waterMl)} / ${NumberFormatters.formatMlOrCl(state.targets.waterMl)} (${NumberFormatters.formatPercent(state.percentages.waterPct)})"
+                        }
+                        slotLogs.isEmpty() && slot == MealSlot.BOISSON -> "Aucune boisson (Coca, jus, café, lait...)"
+                        slotLogs.isEmpty() -> "Aucun ajout"
+                        slot == MealSlot.BOISSON -> {
+                            val drinkCl = (slotLogs.sumOf { it.amountGramsOrMl } / 10.0).roundToInt()
+                            "$drinkCl cl · $slotKcal kcal · ${slotLogs.size} boisson(s)"
+                        }
+                        else -> "$slotKcal kcal · ${slotLogs.size} élément(s)"
                     }
                     VitalCard(
                         modifier = Modifier.animateItem(),
-                        borderColor = if (slotLogs.isNotEmpty()) slotColor.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
+                        borderColor = if (slotLogs.isNotEmpty() || (slot == MealSlot.EAU && state.totals.waterMl > 0)) {
+                            slotColor.copy(alpha = 0.35f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        }
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -605,14 +654,19 @@ fun NutritionScreenContent(
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                     Text(
-                                        text = if (slotLogs.isEmpty()) "Aucun ajout" else "$slotKcal kcal · ${slotLogs.size} élément(s)",
+                                        text = slotSubtitle,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (slotLogs.isNotEmpty()) slotColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (slotLogs.isNotEmpty() || (slot == MealSlot.EAU && state.totals.waterMl > 0)) {
+                                            slotColor
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
                                     )
                                 }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (slotLogs.isNotEmpty() && slot != MealSlot.BOISSON) {
+                                val isMealWithCombos = slot != MealSlot.BOISSON && slot != MealSlot.EAU
+                                if (slotLogs.isNotEmpty() && isMealWithCombos) {
                                     IconButton(
                                         onClick = {
                                             comboNameInput = "${slot.labelFr} habituel"
@@ -625,7 +679,7 @@ fun NutritionScreenContent(
                                             tint = WaterCyan
                                         )
                                     }
-                                } else if (slotLogs.isEmpty() && slot != MealSlot.BOISSON) {
+                                } else if (slotLogs.isEmpty() && isMealWithCombos) {
                                     TextButton(
                                         onClick = { onAction(NutritionAction.CopyYesterdayMeals(slot)) }
                                     ) {
@@ -638,6 +692,35 @@ fun NutritionScreenContent(
                                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("Ajouter")
+                                }
+                            }
+                        }
+
+                        if (slot == MealSlot.EAU) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = { onAction(NutritionAction.AddWater(250, null)) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text("+25 cl robinet")
+                                }
+                                FilledTonalButton(
+                                    onClick = { onAction(NutritionAction.AddWater(500, null)) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text("+50 cl robinet")
+                                }
+                                OutlinedButton(
+                                    onClick = { showBottleWaterDialog = true },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(Icons.Rounded.WaterDrop, contentDescription = null, modifier = Modifier.size(16.dp), tint = WaterCyan)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Bouteille...")
                                 }
                             }
                         }
@@ -668,6 +751,21 @@ fun NutritionScreenContent(
                         onBarcodeScanned = { scannedCode ->
                             onAction(NutritionAction.LookupBarcode(scannedCode, sheet.defaultMealSlot))
                         }
+                    )
+                }
+                is NutritionSheetState.ScanMealPhoto -> {
+                    MealPhotoScannerDialog(
+                        defaultSlot = sheet.defaultMealSlot,
+                        allFoods = state.allFoods,
+                        isAnalyzing = state.isAnalyzingMealPhoto,
+                        analysisResult = state.mealPhotoResult,
+                        hasGeminiKey = state.hasGeminiKey,
+                        onAnalyzeBitmap = { bmp -> onAction(NutritionAction.AnalyzeMealPhoto(bmp)) },
+                        onSaveGeminiKey = { key -> onAction(NutritionAction.SaveGeminiVisionKey(key)) },
+                        onConfirmItems = { items, chosenSlot ->
+                            onAction(NutritionAction.ConfirmMealPhotoItems(items, chosenSlot))
+                        },
+                        onDismiss = { onAction(NutritionAction.CloseSheets) }
                     )
                 }
                 is NutritionSheetState.PickFood -> {
@@ -762,6 +860,16 @@ fun NutritionScreenContent(
                     onCustomizeFood = { food, slot ->
                         onAction(NutritionAction.OpenFoodPicker(slot))
                         onAction(NutritionAction.SelectFoodForDraft(food, slot))
+                    }
+                )
+            }
+
+            if (showBottleWaterDialog) {
+                BottleWaterDialog(
+                    onDismiss = { showBottleWaterDialog = false },
+                    onConfirm = { ml, bottleName ->
+                        onAction(NutritionAction.AddWater(deltaMl = ml, bottleName = bottleName))
+                        showBottleWaterDialog = false
                     }
                 )
             }
@@ -863,6 +971,13 @@ private fun FoodPickerAndPortionSheet(
                         modifier = Modifier.weight(1f)
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { onAction(NutritionAction.OpenMealPhotoScanner(defaultSlot)) }) {
+                            Icon(
+                                Icons.Rounded.CameraAlt,
+                                contentDescription = "Photo d'assiette",
+                                tint = ProteinEmerald
+                            )
+                        }
                         IconButton(onClick = { onAction(NutritionAction.OpenBarcodeScanner(defaultSlot)) }) {
                             Icon(
                                 Icons.Rounded.PhotoCamera,

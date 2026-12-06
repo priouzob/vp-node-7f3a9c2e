@@ -3,6 +3,7 @@ package com.vitalpulse.app.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vitalpulse.app.data.repository.VitalPulseRepository
+import com.vitalpulse.app.domain.calculator.pureWaterMl
 import com.vitalpulse.app.domain.model.DailyTaskInstance
 import com.vitalpulse.app.domain.model.DayBlueprint
 import com.vitalpulse.app.domain.model.DayOverride
@@ -134,7 +135,7 @@ class PlannerViewModel @Inject constructor(
                 isRestDay = overridesByDay[epoch]?.isRestDay == true,
                 totalTasks = dTasks.size,
                 completedTasks = dTasks.count { it.isCompleted },
-                waterMl = dLogs.sumOf { it.nutrition.waterMl },
+                waterMl = dLogs.sumOf { it.pureWaterMl() },
                 kcal = dLogs.sumOf { it.nutrition.kcal }.roundToInt()
             )
         }

@@ -26,12 +26,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Check
@@ -49,18 +52,24 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,15 +94,18 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.vitalpulse.app.domain.calculator.FoodSearchMatcher
 import com.vitalpulse.app.domain.calculator.NumberFormatters
 import com.vitalpulse.app.domain.model.DailyPercentages
 import com.vitalpulse.app.domain.model.DailyTargets
 import com.vitalpulse.app.domain.model.DailyTaskInstance
+import com.vitalpulse.app.domain.model.HealthDailyActivity
 import com.vitalpulse.app.domain.model.NutritionTotals
 import com.vitalpulse.app.domain.model.TaskCategory
 import com.vitalpulse.app.domain.model.TaskProgressionSuggestion
@@ -251,12 +263,15 @@ fun MacroProgressBar(
                 if (onClick != null) {
                     Modifier
                         .clip(RoundedCornerShape(12.dp))
+                        .background(accentColor.copy(alpha = 0.06f))
                         .clickable(onClick = onClick)
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .heightIn(min = 52.dp)
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
                 } else {
-                    Modifier
+                    Modifier.padding(vertical = 2.dp)
                 }
-            )
+            ),
+        verticalArrangement = Arrangement.Center
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -513,9 +528,11 @@ fun HydrationQuickCard(
     waterMl: Int,
     targetWaterMl: Int,
     onAddWater: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAddBottleWater: ((Int, String) -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
+    var showBottleDialog by remember { mutableStateOf(false) }
     val pct = if (targetWaterMl > 0) (waterMl * 100.0 / targetWaterMl) else 0.0
     val fraction = if (targetWaterMl > 0) (waterMl.toFloat() / targetWaterMl.toFloat()).coerceIn(0f, 1f) else 0f
     val animProgress by animateFloatAsState(
@@ -541,7 +558,7 @@ fun HydrationQuickCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Box(
                     modifier = Modifier
                         .size(42.dp)
@@ -558,7 +575,7 @@ fun HydrationQuickCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "Hydratation",
+                        text = "Eau pure",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -567,6 +584,11 @@ fun HydrationQuickCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = WaterCyan,
                         fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Robinet en 1 tap ou eau en bouteille",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -632,8 +654,392 @@ fun HydrationQuickCard(
                     }
                 }
             }
+            if (onAddBottleWater != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, WaterCyan.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showBottleDialog = true
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WaterDrop,
+                            contentDescription = null,
+                            tint = WaterCyan,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Bouteille...",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = WaterCyan,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
         }
     }
+
+    if (showBottleDialog && onAddBottleWater != null) {
+        BottleWaterDialog(
+            onDismiss = { showBottleDialog = false },
+            onConfirm = { ml, name ->
+                onAddBottleWater(ml, name)
+                showBottleDialog = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BottleWaterDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (volumeMl: Int, bottleName: String) -> Unit
+) {
+    var bottleName by remember { mutableStateOf("") }
+    var volumeClText by remember { mutableStateOf("50") }
+    val parsedCl = volumeClText.replace(',', '.').toDoubleOrNull()?.coerceIn(5.0, 300.0)
+    val volumeMl = parsedCl?.let { (it * 10.0).roundToInt() } ?: 0
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ajouter une eau en bouteille") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Choisissez une marque ou saisissez le nom de votre bouteille :",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = bottleName,
+                    onValueChange = { bottleName = it },
+                    label = { Text("Nom de la bouteille") },
+                    placeholder = { Text("Ex: Cristaline, Evian, Volvic, Hépar...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FoodSearchMatcher.bottledWaterPresets.take(9).forEach { preset ->
+                        FilterChip(
+                            selected = bottleName.equals(preset, ignoreCase = true),
+                            onClick = { bottleName = preset },
+                            label = { Text(preset) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = volumeClText,
+                    onValueChange = { volumeClText = it },
+                    label = { Text("Volume (cl)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf("25", "33", "50", "75", "100", "150").forEach { clStr ->
+                        val label = if (clStr == "100") "1 L" else if (clStr == "150") "1,5 L" else "$clStr cl"
+                        FilterChip(
+                            selected = volumeClText == clStr,
+                            onClick = { volumeClText = clStr },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(volumeMl, bottleName.trim()) },
+                enabled = bottleName.isNotBlank() && volumeMl > 0
+            ) {
+                Text("Ajouter")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Annuler") }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun StepsQuickCard(
+    healthActivity: HealthDailyActivity,
+    onAdjustSteps: (Long) -> Unit,
+    onSetSteps: (Long) -> Unit,
+    onSyncOrConnectHealth: () -> Unit,
+    modifier: Modifier = Modifier,
+    stepGoal: Long = 10_000L
+) {
+    val haptics = LocalHapticFeedback.current
+    var showManualDialog by remember { mutableStateOf(false) }
+    val steps = healthActivity.steps.coerceAtLeast(0L)
+    val safeGoal = stepGoal.coerceAtLeast(1L)
+    val pct = (steps * 100.0 / safeGoal)
+    val fraction = (steps.toFloat() / safeGoal.toFloat()).coerceIn(0f, 1f)
+    val animProgress by animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "stepsProgress"
+    )
+    val animatedSteps by animateIntAsState(
+        targetValue = steps.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+        animationSpec = tween(durationMillis = 420),
+        label = "stepsCounter"
+    )
+    val estKm = NumberFormatters.formatClean(steps * 0.00075)
+
+    VitalCard(
+        modifier = modifier,
+        borderColor = ProteinEmerald.copy(alpha = 0.32f)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ProteinEmerald.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.DirectionsWalk,
+                        contentDescription = null,
+                        tint = ProteinEmerald
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "Pas du jour",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "$animatedSteps / $safeGoal pas (${NumberFormatters.formatPercent(pct)})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ProteinEmerald,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "~$estKm km · +${healthActivity.activeKcal} kcal actives",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onSyncOrConnectHealth,
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Sync,
+                        contentDescription = if (healthActivity.permissionsGranted) {
+                            "Synchroniser Health Connect"
+                        } else {
+                            "Connecter Health Connect"
+                        },
+                        tint = if (healthActivity.permissionsGranted) ProteinEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = { showManualDialog = true },
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Saisir mes pas"
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animProgress)
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(ProteinEmerald)
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (steps > 0L) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onAdjustSteps(-500L)
+                        }
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "-500",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            listOf(
+                1_000L to "+1 000",
+                2_500L to "+2 500",
+                5_000L to "+5 000"
+            ).forEach { (delta, label) ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ProteinEmerald.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, ProteinEmerald.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onAdjustSteps(delta)
+                        }
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ProteinEmerald,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, ProteinEmerald.copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { showManualDialog = true }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = ProteinEmerald, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Saisir",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ProteinEmerald,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = when {
+                healthActivity.permissionsGranted -> "Synchronisé automatiquement avec Health Connect"
+                healthActivity.sdkAvailable -> "Touchez ↻ pour connecter Health Connect ou ajoutez vos pas ici"
+                else -> "Ajout rapide ou manuel (~40 kcal actives / 1 000 pas)"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    if (showManualDialog) {
+        ManualStepsDialog(
+            initialSteps = steps,
+            onDismiss = { showManualDialog = false },
+            onConfirm = { newSteps ->
+                onSetSteps(newSteps)
+                showManualDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun ManualStepsDialog(
+    initialSteps: Long,
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit
+) {
+    var stepsText by remember(initialSteps) {
+        mutableStateOf(if (initialSteps > 0L) initialSteps.toString() else "")
+    }
+    val parsedSteps = stepsText.filter { it.isDigit() }.toLongOrNull()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pas du jour") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Indiquez votre total de pas aujourd'hui :",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = stepsText,
+                    onValueChange = { stepsText = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Nombre de pas") },
+                    placeholder = { Text("Ex: 8500") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(parsedSteps ?: 0L) },
+                enabled = parsedSteps != null
+            ) {
+                Text("Valider")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Annuler") }
+        }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

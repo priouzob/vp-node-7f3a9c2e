@@ -2,6 +2,9 @@ package com.vitalpulse.app.domain.calculator
 
 import com.vitalpulse.app.domain.model.FoodCategory
 import com.vitalpulse.app.domain.model.FoodItem
+import com.vitalpulse.app.domain.model.FoodLogEntry
+import com.vitalpulse.app.domain.model.MealSlot
+import com.vitalpulse.app.domain.model.NutritionTotals
 import java.text.Normalizer
 
 /**
@@ -160,4 +163,106 @@ object FoodSearchMatcher {
         if (normName.length <= 42) score += 8
         return score
     }
+
+    val bottledWaterPresets: List<String> = listOf(
+        "Cristaline",
+        "Evian",
+        "Volvic",
+        "Hépar",
+        "Vittel",
+        "Contrex",
+        "Perrier",
+        "Badoit",
+        "San Pellegrino",
+        "Mont Roucous",
+        "Courmayeur",
+        "Salvetat"
+    )
+
+    private val pureWaterBrandTokens = setOf(
+        "cristaline", "evian", "volvic", "vittel", "hepar", "contrex", "courmayeur",
+        "perrier", "badoit", "pellegrino", "rozana", "quezac", "salvetat", "wattwiller",
+        "thonon", "roucous", "orezza", "amand", "vichy", "yorre", "st-yorre", "st-amand"
+    )
+
+    private val pureWaterExcludeTokens = setOf(
+        "aromatis", "aromatisee", "aromatise", "sirop", "fraise", "citron", "peche",
+        "framboise", "menthe", "pomme", "mangue", "grenade", "orange", "sucre", "sucree",
+        "edulcorant", "tonic", "schweppes", "coco", "aloe", "vita", "cola", "coca",
+        "pepsi", "soda", "limonade", "the", "cafe", "infusion", "tisane", "jus", "nectar",
+        "kombucha", "kefir", "lait", "biere", "vin", "cidre", "energie", "energisant",
+        "monster", "powerade", "gatorade"
+    )
+
+    private val solidOrCondimentExcludeTokens = setOf(
+        "huile", "vinaigre", "sauce", "ketchup", "mayonnaise", "moutarde", "pesto",
+        "vinaigrette", "soupe", "veloute", "potage", "bouillon", "gaspacho",
+        "yaourt", "skyr", "fromage", "compote", "confiture", "miel", "creme",
+        "beurre", "glace", "sorbet", "pate", "chocolat", "tablette", "biscuit"
+    )
+
+    private val unmistakableDrinkTokens = setOf(
+        "coca", "cola", "pepsi", "fanta", "sprite", "orangina", "oasis", "schweppes",
+        "soda", "limonade", "jus", "nectar", "smoothie", "sirop", "diabolo", "monster",
+        "powerade", "gatorade", "boisson", "cappuccino", "espresso", "tisane",
+        "infusion", "kombucha", "kefir", "milkshake", "biere", "cidre"
+    )
+
+    fun isPureWater(food: FoodItem): Boolean = isPureWaterName(
+        name = "${food.name} ${food.brand}",
+        kcalPer100 = food.per100.kcal,
+        carbsPer100 = food.per100.carbsG,
+        externalKey = food.externalKey
+    )
+
+    fun isPureWaterName(
+        name: String,
+        kcalPer100: Double = 0.0,
+        carbsPer100: Double = 0.0,
+        externalKey: String? = null
+    ): Boolean {
+        if (kcalPer100 > 5.0 || carbsPer100 > 1.0) return false
+        val tokens = normalize(name).split(' ').filter { it.isNotBlank() }
+        if (tokens.any { tok -> pureWaterExcludeTokens.any { ex -> tok.startsWith(ex) } }) {
+            return false
+        }
+        if (externalKey?.startsWith("eau_") == true) return true
+        return "eau" in tokens || tokens.any { it in pureWaterBrandTokens }
+    }
+
+    fun isDrink(food: FoodItem): Boolean {
+        if (isPureWater(food)) return true
+        if (food.category == FoodCategory.BOISSON) return true
+        val tokens = normalize("${food.name} ${food.brand}").split(' ').filter { it.isNotBlank() }
+        if (tokens.any { it in solidOrCondimentExcludeTokens }) return false
+        return food.isLiquid || tokens.any { it in unmistakableDrinkTokens }
+    }
+
+    fun resolveDrinkTargetSlot(food: FoodItem, requestedSlot: MealSlot): MealSlot = when {
+        isPureWater(food) -> MealSlot.EAU
+        isDrink(food) -> MealSlot.BOISSON
+        requestedSlot == MealSlot.EAU -> MealSlot.COLLATION
+        else -> requestedSlot
+    }
+}
+
+fun FoodLogEntry.pureWaterMl(): Int {
+    if (nutrition.waterMl <= 0) return 0
+    if (mealSlot == MealSlot.EAU) return nutrition.waterMl
+    return if (FoodSearchMatcher.isPureWaterName("$foodNameSnapshot $brandSnapshot", nutrition.kcal, nutrition.carbsG)) {
+        nutrition.waterMl
+    } else {
+        0
+    }
+}
+
+fun List<FoodLogEntry>.sumStrictWaterNutrition(): NutritionTotals {
+    if (isEmpty()) return NutritionTotals()
+    var total = NutritionTotals()
+    var strictWater = 0
+    for (entry in this) {
+        total += entry.nutrition
+        strictWater += entry.pureWaterMl()
+    }
+    return total.copy(waterMl = strictWater)
 }
