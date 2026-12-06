@@ -44,8 +44,10 @@ if (!(Test-Path $jksPath)) {
 if (!(Test-Path ".git")) {
     git init -b main
 }
-git add .
-git commit -m "Initial VitalPulse release with GitHub push auto-updater" -q 2>$null
+if (git status --porcelain) {
+    git add .
+    git commit -m "Initial VitalPulse release with GitHub push auto-updater" -q
+}
 
 gh auth status 2>$null
 if ($LASTEXITCODE -ne 0) {
@@ -58,14 +60,18 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $fullRepo = "$Owner/$RepoName"
-$exists = gh repo view $fullRepo 2>$null
-if ($LASTEXITCODE -ne 0) {
+$prevPref = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+gh repo view $fullRepo 2>$null | Out-Null
+$repoExists = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = $prevPref
+if (-not $repoExists) {
     $visFlag = if ($Visibility -eq "private") { "--private" } else { "--public" }
-    gh repo create $fullRepo $visFlag --source=. --remote=origin --push
+    gh repo create $fullRepo $visFlag --source=. --remote=origin
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } else {
     git remote remove origin 2>$null
     git remote add origin "https://github.com/$fullRepo.git"
-    git push -u origin main
 }
 
 $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($jksPath))
@@ -78,5 +84,7 @@ if (![string]::IsNullOrWhiteSpace($UpdaterReadToken)) {
     $UpdaterReadToken | gh secret set UPDATER_READ_TOKEN --repo $fullRepo
     Write-Host "Secret UPDATER_READ_TOKEN configuré pour les builds privés." -ForegroundColor Green
 }
+
+git push -u origin main
 
 Write-Host "Dépôt prêt ! Chaque 'git push' sur main compilera et publiera un APK signé." -ForegroundColor Green
