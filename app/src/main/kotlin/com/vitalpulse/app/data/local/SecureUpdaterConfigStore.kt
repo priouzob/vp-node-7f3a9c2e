@@ -5,8 +5,12 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.vitalpulse.app.BuildConfig
+import com.vitalpulse.app.domain.model.EquipmentMode
 import com.vitalpulse.app.domain.model.HealthDailyActivity
+import com.vitalpulse.app.domain.model.MuscleFocus
 import com.vitalpulse.app.domain.model.ReminderSettings
+import com.vitalpulse.app.domain.model.SportCoachConfig
+import com.vitalpulse.app.domain.model.SportIntent
 import com.vitalpulse.app.domain.model.UpdateConfig
 import java.time.LocalDate
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -34,6 +38,80 @@ class SecureUpdaterConfigStore @Inject constructor(
 
     private val _shoppingExclusions = MutableStateFlow(readShoppingExclusions())
     val shoppingExclusions: StateFlow<List<String>> = _shoppingExclusions.asStateFlow()
+
+    private val _fridgeIngredients = MutableStateFlow(readFridgeIngredients())
+    val fridgeIngredients: StateFlow<List<String>> = _fridgeIngredients.asStateFlow()
+
+    private val _sportCoachConfig = MutableStateFlow(readSportCoachConfig())
+    val sportCoachConfig: StateFlow<SportCoachConfig> = _sportCoachConfig.asStateFlow()
+
+    fun saveSportCoachConfig(config: SportCoachConfig) {
+        val safe = config.copy(
+            daysPerWeek = config.daysPerWeek.coerceIn(2, 5),
+            durationMinutes = config.durationMinutes.coerceIn(20, 75)
+        )
+        prefs.edit()
+            .putString(KEY_SPORT_EQUIPMENT, safe.equipment.name)
+            .putString(KEY_SPORT_INTENT, safe.intent.name)
+            .putString(KEY_SPORT_FOCUS, safe.focus.name)
+            .putInt(KEY_SPORT_DAYS, safe.daysPerWeek)
+            .putInt(KEY_SPORT_DURATION, safe.durationMinutes)
+            .apply()
+        _sportCoachConfig.value = safe
+    }
+
+    private fun readSportCoachConfig(): SportCoachConfig {
+        val eq = prefs.getString(KEY_SPORT_EQUIPMENT, null)
+            ?.let { raw -> EquipmentMode.entries.firstOrNull { it.name == raw } }
+            ?: EquipmentMode.BODYWEIGHT
+        val intent = prefs.getString(KEY_SPORT_INTENT, null)
+            ?.let { raw -> SportIntent.entries.firstOrNull { it.name == raw } }
+            ?: SportIntent.AUTO_GUIDE
+        val focus = prefs.getString(KEY_SPORT_FOCUS, null)
+            ?.let { raw -> MuscleFocus.entries.firstOrNull { it.name == raw } }
+            ?: MuscleFocus.FULL_BODY
+        val days = prefs.getInt(KEY_SPORT_DAYS, 3).coerceIn(2, 5)
+        val duration = prefs.getInt(KEY_SPORT_DURATION, 35).coerceIn(20, 75)
+        return SportCoachConfig(
+            equipment = eq,
+            intent = intent,
+            focus = focus,
+            daysPerWeek = days,
+            durationMinutes = duration
+        )
+    }
+
+    fun addFridgeIngredient(name: String) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        val current = _fridgeIngredients.value.toMutableList()
+        if (current.none { it.equals(clean, ignoreCase = true) }) {
+            current.add(clean)
+            saveFridgeIngredients(current)
+        }
+    }
+
+    fun removeFridgeIngredient(name: String) {
+        val clean = name.trim()
+        val current = _fridgeIngredients.value.filterNot { it.equals(clean, ignoreCase = true) }
+        saveFridgeIngredients(current)
+    }
+
+    fun clearFridgeIngredients() {
+        saveFridgeIngredients(emptyList())
+    }
+
+    private fun saveFridgeIngredients(items: List<String>) {
+        val normalized = items.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        prefs.edit().putString(KEY_FRIDGE_INGREDIENTS, normalized.joinToString("|")).apply()
+        _fridgeIngredients.value = normalized
+    }
+
+    private fun readFridgeIngredients(): List<String> {
+        val raw = prefs.getString(KEY_FRIDGE_INGREDIENTS, "").orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split("|").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    }
 
     fun toggleShoppingExclusion(term: String) {
         val clean = term.trim().lowercase()
@@ -269,5 +347,11 @@ class SecureUpdaterConfigStore @Inject constructor(
         private const val KEY_HEALTH_SDK_AVAIL = "health_sdk_avail"
         private const val KEY_HEALTH_PERMS_GRANTED = "health_perms_granted"
         private const val KEY_SHOPPING_EXCLUSIONS = "shopping_exclusions"
+        private const val KEY_FRIDGE_INGREDIENTS = "fridge_ingredients"
+        private const val KEY_SPORT_EQUIPMENT = "sport_equipment"
+        private const val KEY_SPORT_INTENT = "sport_intent"
+        private const val KEY_SPORT_FOCUS = "sport_focus"
+        private const val KEY_SPORT_DAYS = "sport_days"
+        private const val KEY_SPORT_DURATION = "sport_duration"
     }
 }

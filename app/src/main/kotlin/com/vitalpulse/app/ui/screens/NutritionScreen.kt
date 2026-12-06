@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -109,6 +110,7 @@ import com.vitalpulse.app.domain.model.MealSlot
 import com.vitalpulse.app.domain.model.NutrientFocus
 import com.vitalpulse.app.domain.model.NutritionPer100
 import com.vitalpulse.app.ui.components.BarcodeScannerDialog
+import com.vitalpulse.app.ui.components.FridgeRecipesBottomSheet
 import com.vitalpulse.app.ui.components.MacroGapSuggestionsCard
 import com.vitalpulse.app.ui.components.MacroProgressBar
 import com.vitalpulse.app.ui.components.NutrientFocusBottomSheet
@@ -180,6 +182,7 @@ fun NutritionScreenContent(
     var saveComboForSlot by remember { mutableStateOf<MealSlot?>(null) }
     var comboNameInput by remember { mutableStateOf("") }
     var showShoppingSheet by remember { mutableStateOf(false) }
+    var showFridgeSheet by remember { mutableStateOf(false) }
 
     saveComboForSlot?.let { slotToSave ->
         AlertDialog(
@@ -519,6 +522,16 @@ fun NutritionScreenContent(
                                 Text("Courses (${state.shoppingItems.size})", maxLines = 1, softWrap = false)
                             }
                         }
+                        item(key = "act_fridge") {
+                            FilledTonalButton(
+                                onClick = { showFridgeSheet = true },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Kitchen, contentDescription = null, modifier = Modifier.size(16.dp), tint = PulseOrange)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Frigo (${state.fridgeItems.size})", maxLines = 1, softWrap = false)
+                            }
+                        }
                     }
                 }
 
@@ -710,6 +723,28 @@ fun NutritionScreenContent(
                     onUpdateQuantity = { id, qty -> onAction(NutritionAction.UpdateShoppingItemQuantity(id, qty)) },
                     onToggleExclusion = { term -> onAction(NutritionAction.ToggleShoppingExclusion(term)) },
                     onAddExclusion = { term -> onAction(NutritionAction.AddShoppingExclusion(term)) }
+                )
+            }
+
+            if (showFridgeSheet) {
+                val allFoodNames = remember(state.allFoods) {
+                    state.allFoods.take(1500).map { it.name }.distinct()
+                }
+                FridgeRecipesBottomSheet(
+                    pantryItems = state.fridgeItems,
+                    recipes = state.fridgeRecipes,
+                    allFoodNames = allFoodNames,
+                    onDismiss = { showFridgeSheet = false },
+                    onAddPantryItem = { onAction(NutritionAction.AddFridgeIngredient(it)) },
+                    onRemovePantryItem = { onAction(NutritionAction.RemoveFridgeIngredient(it)) },
+                    onClearPantry = { onAction(NutritionAction.ClearFridgeIngredients) },
+                    onLogRecipe = { recipe, slot, mult ->
+                        onAction(NutritionAction.LogFridgeRecipe(recipe, slot, mult))
+                        showFridgeSheet = false
+                    },
+                    onAddMissingToShopping = { missing ->
+                        onAction(NutritionAction.AddMissingRecipeItemsToShopping(missing))
+                    }
                 )
             }
 

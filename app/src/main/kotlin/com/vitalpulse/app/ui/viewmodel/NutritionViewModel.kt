@@ -6,6 +6,8 @@ import com.vitalpulse.app.data.local.SecureUpdaterConfigStore
 import com.vitalpulse.app.data.repository.VitalPulseExtrasRepository
 import com.vitalpulse.app.data.repository.VitalPulseRepository
 import com.vitalpulse.app.domain.calculator.FoodSearchMatcher
+import com.vitalpulse.app.domain.calculator.FridgeRecipeEngine
+import com.vitalpulse.app.domain.calculator.FridgeRecipeSuggestion
 import com.vitalpulse.app.domain.calculator.MacroGapSuggester
 import com.vitalpulse.app.domain.calculator.NumberFormatters
 import com.vitalpulse.app.domain.calculator.NutritionCalculator
@@ -15,12 +17,14 @@ import com.vitalpulse.app.domain.model.DailyTaskInstance
 import com.vitalpulse.app.domain.model.FoodCategory
 import com.vitalpulse.app.domain.model.FoodItem
 import com.vitalpulse.app.domain.model.FoodLogEntry
+import com.vitalpulse.app.domain.model.FoodSource
 import com.vitalpulse.app.domain.model.HealthDailyActivity
 import com.vitalpulse.app.domain.model.MacroGapSuggestion
 import com.vitalpulse.app.domain.model.MealCombo
 import com.vitalpulse.app.domain.model.MealSlot
 import com.vitalpulse.app.domain.model.NutrientFocus
 import com.vitalpulse.app.domain.model.NutrientImpactPreview
+import com.vitalpulse.app.domain.model.NutritionPer100
 import com.vitalpulse.app.domain.model.NutritionTotals
 import com.vitalpulse.app.domain.model.ShoppingItem
 import com.vitalpulse.app.domain.model.TaskCategory
@@ -101,6 +105,8 @@ data class NutritionUiState(
     val shoppingItems: List<ShoppingItem> = emptyList(),
     val shoppingExclusions: List<String> = emptyList(),
     val shoppingDaysAhead: Int = 7,
+    val fridgeItems: List<String> = emptyList(),
+    val fridgeRecipes: List<FridgeRecipeSuggestion> = emptyList(),
     val isRestDay: Boolean = false,
     val restDayCyclingActive: Boolean = false,
     val healthActivity: HealthDailyActivity = HealthDailyActivity(),
@@ -163,6 +169,15 @@ sealed interface NutritionAction {
     data class AddShoppingExclusion(val term: String) : NutritionAction
     data class OpenNutrientFocus(val focus: NutrientFocus) : NutritionAction
     data object CloseNutrientFocus : NutritionAction
+    data class AddFridgeIngredient(val name: String) : NutritionAction
+    data class RemoveFridgeIngredient(val name: String) : NutritionAction
+    data object ClearFridgeIngredients : NutritionAction
+    data class LogFridgeRecipe(
+        val recipe: FridgeRecipeSuggestion,
+        val slot: MealSlot,
+        val portionMultiplier: Double = 1.0
+    ) : NutritionAction
+    data class AddMissingRecipeItemsToShopping(val names: List<String>) : NutritionAction
 }
 
 sealed interface NutritionEvent {
@@ -241,9 +256,10 @@ class NutritionViewModel @Inject constructor(
         _sheetState,
         _draftSelection,
         _prefillCustomBarcode,
-        _selectedNutrientFocus
-    ) { sheet, draft, barcode, nutrientFocus ->
-        UiOverlayBundle(sheet, draft, barcode, nutrientFocus)
+        _selectedNutrientFocus,
+        configStore.fridgeIngredients
+    ) { sheet, draft, barcode, nutrientFocus, fridge ->
+        UiOverlayBundle(sheet, draft, barcode, nutrientFocus, fridge)
     }
 
     val uiState: StateFlow<NutritionUiState> = combine(
@@ -256,6 +272,7 @@ class NutritionViewModel @Inject constructor(
         val draft = overlay.draft
         val prefillBarcode = overlay.prefillBarcode
         val nutrientFocus = overlay.nutrientFocus
+        val fridge = overlay.fridgeItems
         val date = data.date
         val profile = data.profile
         val consumedLogs = data.logs.filter { !it.isPlanned }
@@ -290,6 +307,17 @@ class NutritionViewModel @Inject constructor(
         } else {
             emptyList()
         }
+        val fridgeRecipes = if (fridge.isNotEmpty()) {
+            FridgeRecipeEngine.suggestRecipes(
+                pantryItems = fridge,
+                allFoods = foods,
+                profile = profile,
+                targets = targets,
+                exclusions = extras.shoppingExclusions
+            )
+        } else {
+            emptyList()
+        }
         val impact = draft?.let {
             NutritionCalculator.computeImpactPreview(
                 currentToday = totals,
@@ -314,6 +342,8 @@ class NutritionViewModel @Inject constructor(
             shoppingItems = extras.shoppingItems,
             shoppingExclusions = extras.shoppingExclusions,
             shoppingDaysAhead = extras.shoppingDaysAhead,
+            fridgeItems = fridge,
+            fridgeRecipes = fridgeRecipes,
             isRestDay = extras.isRestDay,
             restDayCyclingActive = profile.restDayCalorieCyclingEnabled && profile.customCaloriesKcal == null,
             healthActivity = extras.healthActivity,
@@ -371,7 +401,12 @@ class NutritionViewModel @Inject constructor(
             is NutritionAction.ToggleShoppingExclusion,
             is NutritionAction.AddShoppingExclusion,
             is NutritionAction.OpenNutrientFocus,
-            NutritionAction.CloseNutrientFocus -> handleShoppingAndPlanAction(action)
+            NutritionAction.CloseNutrientFocus,
+            is NutritionAction.AddFridgeIngredient,
+            is NutritionAction.RemoveFridgeIngredient,
+            NutritionAction.ClearFridgeIngredients,
+            is NutritionAction.LogFridgeRecipe,
+            is NutritionAction.AddMissingRecipeItemsToShopping -> handleShoppingAndPlanAction(action)
         }
     }
 
@@ -727,6 +762,63 @@ class NutritionViewModel @Inject constructor(
             NutritionAction.CloseNutrientFocus -> {
                 _selectedNutrientFocus.value = null
             }
+            is NutritionAction.AddFridgeIngredient -> {
+                configStore.addFridgeIngredient(action.name)
+            }
+            is NutritionAction.RemoveFridgeIngredient -> {
+                configStore.removeFridgeIngredient(action.name)
+            }
+            NutritionAction.ClearFridgeIngredients -> {
+                configStore.clearFridgeIngredients()
+            }
+            is NutritionAction.LogFridgeRecipe -> viewModelScope.launch {
+                val curDate = _selectedDate.value
+                val mult = action.portionMultiplier.coerceIn(0.25, 4.0)
+                action.recipe.ingredients.forEach { ing ->
+                    val scaledAmount = (ing.amountGramsOrMl * mult).coerceAtLeast(1.0)
+                    val factor = (100.0 / ing.amountGramsOrMl.coerceAtLeast(1.0))
+                    val nut = ing.nutrition
+                    val food = ing.resolvedFood ?: FoodItem(
+                        name = ing.labelFr,
+                        brand = "Recette Frigo",
+                        category = FoodCategory.PLAT_PREPARE,
+                        isLiquid = ing.isLiquid,
+                        defaultServingName = ing.labelFr,
+                        defaultServingAmount = ing.amountGramsOrMl,
+                        hydrationContributionFactor = if (ing.isLiquid) 0.85 else 0.0,
+                        per100 = NutritionPer100(
+                            kcal = nut.kcal * factor,
+                            proteinG = nut.proteinG * factor,
+                            carbsG = nut.carbsG * factor,
+                            sugarsG = nut.sugarsG * factor,
+                            fatsG = nut.fatsG * factor,
+                            saturatedFatsG = nut.saturatedFatsG * factor,
+                            fiberG = nut.fiberG * factor,
+                            saltG = nut.saltG * factor,
+                            calciumMg = nut.calciumMg * factor,
+                            ironMg = nut.ironMg * factor,
+                            vitaminCMg = nut.vitaminCMg * factor,
+                            potassiumMg = nut.potassiumMg * factor
+                        ),
+                        source = FoodSource.CUSTOM
+                    )
+                    val multSuffix = if (kotlin.math.abs(mult - 1.0) > 0.01) " (×${NumberFormatters.formatClean(mult)})" else ""
+                    repository.logFoodIntake(
+                        date = curDate,
+                        mealSlot = action.slot,
+                        food = food,
+                        amountGramsOrMl = scaledAmount,
+                        quantityLabel = "${ing.labelFr}$multSuffix"
+                    )
+                }
+                _events.send(NutritionEvent.ShowMessage("Recette « ${action.recipe.title} » ajoutée (${action.slot.labelFr}) !"))
+            }
+            is NutritionAction.AddMissingRecipeItemsToShopping -> viewModelScope.launch {
+                action.names.forEach { missingName ->
+                    extrasRepository.addManualShoppingItem(missingName, "1 unité")
+                }
+                _events.send(NutritionEvent.ShowMessage("${action.names.size} ingrédient(s) ajouté(s) aux Courses"))
+            }
             else -> Unit
         }
     }
@@ -743,7 +835,8 @@ class NutritionViewModel @Inject constructor(
         val sheet: NutritionSheetState,
         val draft: FoodDraftSelection?,
         val prefillBarcode: String?,
-        val nutrientFocus: NutrientFocus?
+        val nutrientFocus: NutrientFocus?,
+        val fridgeItems: List<String>
     )
 
     private data class NutritionDataBundle(

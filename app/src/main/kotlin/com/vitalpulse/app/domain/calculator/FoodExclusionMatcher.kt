@@ -31,13 +31,16 @@ object FoodExclusionMatcher {
 
     fun isExcluded(name: String, brand: String, category: FoodCategory?, exclusions: List<String>): Boolean {
         if (exclusions.isEmpty()) return false
-        val hay = FoodSearchMatcher.normalize("$name $brand ${category?.labelFr.orEmpty()}")
+        val hay = FoodSearchMatcher.normalize("$name $brand")
         if (hay.isBlank()) return false
+        val isPlantDairyAlt = hay.contains("soja") || hay.contains("amande") || hay.contains("avoine")
         return exclusions.any { rawTerm ->
             val term = FoodSearchMatcher.normalize(rawTerm)
-            if (term.isBlank()) return@any false
-            val expanded = allergenGroups[term] ?: listOf(term)
-            expanded.any { kw -> hay.contains(kw) }
+            when {
+                term.isBlank() -> false
+                category == FoodCategory.LAITIER && !isPlantDairyAlt && (term == "lait" || term == "lactose") -> true
+                else -> (allergenGroups[term] ?: listOf(term)).any { kw -> hay.contains(kw) }
+            }
         }
     }
 

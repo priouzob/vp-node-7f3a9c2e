@@ -58,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +73,7 @@ import com.vitalpulse.app.domain.model.TaskTemplate
 import com.vitalpulse.app.domain.model.TaskType
 import com.vitalpulse.app.domain.model.WeekMask
 import com.vitalpulse.app.ui.components.SectionHeader
+import com.vitalpulse.app.ui.components.SportCoachTab
 import com.vitalpulse.app.ui.components.VitalCard
 import com.vitalpulse.app.ui.components.WeekDayStrip
 import com.vitalpulse.app.ui.sheets.DuplicateTaskBottomSheet
@@ -121,7 +123,7 @@ fun PlannerScreenContent(
     onAction: (PlannerAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val dateFmt = remember { DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRENCH) }
     val fullFmt = remember { DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH) }
     val isRest = state.dayOverride?.isRestDay == true
@@ -145,28 +147,34 @@ fun PlannerScreenContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Planning multi-jours",
+                                text = if (selectedTab == 3) "Coach Sport" else "Planning multi-jours",
                                 style = MaterialTheme.typography.headlineMedium
                             )
                             Text(
-                                text = "Semaine du ${state.weekStart.format(dateFmt)}",
+                                text = if (selectedTab == 3) {
+                                    "Programme adaptatif & catalogue (${state.sportEquipment.labelFr})"
+                                } else {
+                                    "Semaine du ${state.weekStart.format(dateFmt)}"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Row {
-                            IconButton(onClick = { onAction(PlannerAction.ShiftWeek(-1)) }) {
-                                Icon(Icons.Rounded.ChevronLeft, contentDescription = "Semaine précédente")
-                            }
-                            IconButton(onClick = { onAction(PlannerAction.ShiftWeek(1)) }) {
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = "Semaine suivante")
+                        if (selectedTab != 3) {
+                            Row {
+                                IconButton(onClick = { onAction(PlannerAction.ShiftWeek(-1)) }) {
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Semaine précédente")
+                                }
+                                IconButton(onClick = { onAction(PlannerAction.ShiftWeek(1)) }) {
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Semaine suivante")
+                                }
                             }
                         }
                     }
 
-                    if (state.weekSummaries.isNotEmpty()) {
+                    if (selectedTab != 3 && state.weekSummaries.isNotEmpty()) {
                         WeekDayStrip(
                             days = state.weekSummaries,
                             selectedDate = state.selectedDate,
@@ -178,17 +186,22 @@ fun PlannerScreenContent(
                         Tab(
                             selected = selectedTab == 0,
                             onClick = { selectedTab = 0 },
-                            text = { Text("Jour sélectionné") }
+                            text = { Text("Jour", maxLines = 1, softWrap = false) }
                         )
                         Tab(
                             selected = selectedTab == 1,
                             onClick = { selectedTab = 1 },
-                            text = { Text("Modèles") }
+                            text = { Text("Modèles", maxLines = 1, softWrap = false) }
                         )
                         Tab(
                             selected = selectedTab == 2,
                             onClick = { selectedTab = 2 },
-                            text = { Text("Routines") }
+                            text = { Text("Routines", maxLines = 1, softWrap = false) }
+                        )
+                        Tab(
+                            selected = selectedTab == 3,
+                            onClick = { selectedTab = 3 },
+                            text = { Text("Sport", maxLines = 1, softWrap = false) }
                         )
                     }
                 }
@@ -423,6 +436,37 @@ fun PlannerScreenContent(
                                 }
                             }
                         }
+                    }
+
+                    3 -> {
+                        SportCoachTab(
+                            plan = state.workoutPlan,
+                            profile = state.profile,
+                            equipment = state.sportEquipment,
+                            intent = state.sportIntent,
+                            focus = state.sportFocus,
+                            daysPerWeek = state.sportDaysPerWeek,
+                            durationMinutes = state.sportDurationMinutes,
+                            onUpdateConfig = { eq, intent, focus, days, dur ->
+                                onAction(PlannerAction.UpdateSportConfig(eq, intent, focus, days, dur))
+                            },
+                            onRegeneratePlan = { onAction(PlannerAction.RegenerateSportPlan) },
+                            onSwapExercise = { dayNum, exId ->
+                                onAction(PlannerAction.SwapSportExercise(dayNum, exId))
+                            },
+                            onSendSessionToToday = { session ->
+                                onAction(PlannerAction.SendSessionToToday(session))
+                            },
+                            onScheduleWeek = { plan ->
+                                onAction(PlannerAction.ScheduleSportWeek(plan))
+                            },
+                            onCreateSportGoal = { session ->
+                                onAction(PlannerAction.CreateSportGoal(session))
+                            },
+                            onAddSingleExerciseToToday = { ex ->
+                                onAction(PlannerAction.AddSingleExerciseToToday(ex))
+                            }
+                        )
                     }
                 }
             }
