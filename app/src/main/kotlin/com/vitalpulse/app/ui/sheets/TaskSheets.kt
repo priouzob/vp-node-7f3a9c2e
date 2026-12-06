@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -21,9 +22,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +62,8 @@ import com.vitalpulse.app.domain.model.FoodItem
 import com.vitalpulse.app.domain.model.TaskCategory
 import com.vitalpulse.app.domain.model.TaskType
 import com.vitalpulse.app.domain.model.WeekMask
+import com.vitalpulse.app.ui.components.rememberConsumeSheetVerticalDragConnection
+import com.vitalpulse.app.ui.theme.WaterCyan
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -82,6 +91,7 @@ fun AddTaskBottomSheet(
     ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val consumeSheetDrag = rememberConsumeSheetVerticalDragConnection()
     var category by remember { mutableStateOf(TaskCategory.SPORT) }
     var taskType by remember { mutableStateOf(TaskType.INCREMENTAL) }
     var title by remember { mutableStateOf("") }
@@ -95,6 +105,7 @@ fun AddTaskBottomSheet(
     var foodQuery by remember { mutableStateOf("") }
     var selectedFood by remember { mutableStateOf<FoodItem?>(foods.firstOrNull { it.isLiquid }) }
     var linkedAmountText by remember { mutableStateOf("300") }
+    var presetOffset by remember { mutableIntStateOf(0) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -104,14 +115,77 @@ fun AddTaskBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .nestedScroll(consumeSheetDrag)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Nouvelle tâche adaptative",
-                style = MaterialTheme.typography.headlineSmall
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Nouvelle tâche adaptative",
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Fermer")
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Propositions rapides (1 tap) :",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = WaterCyan
+                )
+                TextButton(onClick = { presetOffset += 4 }) {
+                    Icon(Icons.Rounded.Autorenew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Varier")
+                }
+            }
+            val rotatedTaskPresets = remember(presetOffset) {
+                List(CURATED_TASK_PRESETS.size) { i ->
+                    CURATED_TASK_PRESETS[(i + presetOffset) % CURATED_TASK_PRESETS.size]
+                }
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(rotatedTaskPresets, key = { it.title }) { preset ->
+                    FilterChip(
+                        selected = title.equals(preset.title, ignoreCase = true),
+                        onClick = {
+                            category = preset.category
+                            taskType = preset.taskType
+                            title = preset.title
+                            notes = preset.notes
+                            targetText = if (preset.taskType == TaskType.HYDRATION && preset.title.contains("2 L")) {
+                                targets.waterMl.toString()
+                            } else {
+                                NumberFormatters.formatClean(preset.targetValue)
+                            }
+                            unitText = preset.unit
+                            stepText = NumberFormatters.formatClean(preset.stepValue)
+                            scheduledTime = preset.scheduledTime
+                            skipOnRestDays = preset.skipOnRestDays
+                            if (preset.foodHintKey != null) {
+                                val matched = FoodSearchMatcher.filterAndRank(foods, preset.foodHintKey).firstOrNull()
+                                if (matched != null) {
+                                    selectedFood = matched
+                                    linkedAmountText = NumberFormatters.formatClean(preset.targetValue)
+                                }
+                            }
+                        },
+                        label = { Text(preset.title, maxLines = 1) }
+                    )
+                }
+            }
 
             Text("Catégorie", style = MaterialTheme.typography.labelLarge)
             FlowRow(
@@ -242,12 +316,13 @@ fun AddTaskBottomSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(175.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .height(175.dp)
+                        .nestedScroll(consumeSheetDrag)
                 ) {
                     items(matches, key = { it.id }) { food ->
-                        val isSel = selectedFood?.id == food.id
-                        Surface(
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                            val isSel = selectedFood?.id == food.id
+                            Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = if (isSel) {
                                 MaterialTheme.colorScheme.primaryContainer
@@ -290,6 +365,7 @@ fun AddTaskBottomSheet(
                                     )
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -730,3 +806,33 @@ fun EditTaskBottomSheet(
         }
     }
 }
+
+private data class TaskPreset(
+    val title: String,
+    val notes: String,
+    val category: TaskCategory,
+    val taskType: TaskType,
+    val targetValue: Double,
+    val unit: String,
+    val stepValue: Double,
+    val scheduledTime: String = "",
+    val skipOnRestDays: Boolean = false,
+    val foodHintKey: String? = null
+)
+
+private val CURATED_TASK_PRESETS = listOf(
+    TaskPreset("Boire 2 L d'eau", "Répartis verre par verre dans la journée", TaskCategory.HYDRATATION, TaskType.HYDRATION, 2000.0, "ml", 250.0, "08:00"),
+    TaskPreset("500 ml d'eau au réveil", "Réhydratation matinale", TaskCategory.HYDRATATION, TaskType.HYDRATION, 500.0, "ml", 250.0, "07:30"),
+    TaskPreset("30 cl de lait / skyr", "Calcium et protéines rapides", TaskCategory.ALIMENTATION, TaskType.NUTRITION, 300.0, "ml", 300.0, "08:30", foodHintKey = "lait demi ecreme"),
+    TaskPreset("1 kiwi ou orange (Vit. C)", "Boost vitamine C et fibres", TaskCategory.ALIMENTATION, TaskType.NUTRITION, 150.0, "g", 150.0, "10:30", foodHintKey = "kiwi"),
+    TaskPreset("30 g d'amandes ou noix", "Bons lipides, magnésium et potassium", TaskCategory.ALIMENTATION, TaskType.NUTRITION, 30.0, "g", 30.0, "16:30", foodHintKey = "amandes"),
+    TaskPreset("Faire 30 pompes", "Séries progressives ou d'un bloc", TaskCategory.SPORT, TaskType.INCREMENTAL, 30.0, "pompes", 10.0, "18:00", skipOnRestDays = true),
+    TaskPreset("Faire 40 squats", "Renforcement jambes et mobilité", TaskCategory.SPORT, TaskType.INCREMENTAL, 40.0, "squats", 10.0, "18:15", skipOnRestDays = true),
+    TaskPreset("Gainage planche 90 sec", "Tenir en 2 ou 3 séries", TaskCategory.SPORT, TaskType.INCREMENTAL, 90.0, "sec", 30.0, "18:30", skipOnRestDays = true),
+    TaskPreset("Marche active 20 min", "Activité douce même les jours de repos", TaskCategory.SPORT, TaskType.INCREMENTAL, 20.0, "min", 10.0, "13:00", skipOnRestDays = false),
+    TaskPreset("10 min mobilité & étirements", "Dos, hanches et épaules", TaskCategory.HABITUDE, TaskType.CHECKBOX, 1.0, "fois", 1.0, "21:00"),
+    TaskPreset("Préparer les repas de demain", "Gain de temps et régularité", TaskCategory.HABITUDE, TaskType.CHECKBOX, 1.0, "fois", 1.0, "20:00"),
+    TaskPreset("15 min lecture sans écran", "Calme avant le coucher", TaskCategory.HABITUDE, TaskType.INCREMENTAL, 15.0, "min", 5.0, "22:00"),
+    TaskPreset("Collation protéinée (150 g Skyr)", "Satiété et apports protéines", TaskCategory.ALIMENTATION, TaskType.NUTRITION, 150.0, "g", 150.0, "17:00", foodHintKey = "skyr"),
+    TaskPreset("Tisane hydratante du soir", "30 cl sans sucre avant de dormir", TaskCategory.HYDRATATION, TaskType.HYDRATION, 300.0, "ml", 150.0, "21:30")
+)

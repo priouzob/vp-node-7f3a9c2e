@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -89,6 +90,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -115,6 +117,7 @@ import com.vitalpulse.app.ui.components.PlannedMealsCard
 import com.vitalpulse.app.ui.components.SectionHeader
 import com.vitalpulse.app.ui.components.ShoppingListBottomSheet
 import com.vitalpulse.app.ui.components.VitalCard
+import com.vitalpulse.app.ui.components.rememberConsumeSheetVerticalDragConnection
 import com.vitalpulse.app.ui.theme.AlertRed
 import com.vitalpulse.app.ui.theme.CarbsViolet
 import com.vitalpulse.app.ui.theme.FatsAmber
@@ -782,6 +785,7 @@ private fun FoodPickerAndPortionSheet(
     onBarcodeHandled: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val consumeSheetDrag = rememberConsumeSheetVerticalDragConnection()
     var barcodeInput by remember { mutableStateOf("") }
     var showBarcodeRow by remember { mutableStateOf(false) }
     var pickerTab by remember { mutableIntStateOf(0) }
@@ -803,9 +807,10 @@ private fun FoodPickerAndPortionSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .fillMaxHeight(0.90f)
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -815,9 +820,11 @@ private fun FoodPickerAndPortionSheet(
                     Text(
                         text = "Aliments, marques & combos",
                         style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Row {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { onAction(NutritionAction.OpenBarcodeScanner(defaultSlot)) }) {
                             Icon(
                                 Icons.Rounded.PhotoCamera,
@@ -830,6 +837,9 @@ private fun FoodPickerAndPortionSheet(
                         }
                         TextButton(onClick = { onAction(NutritionAction.OpenCreateCustomFood()) }) {
                             Text("+ Perso")
+                        }
+                        IconButton(onClick = { onAction(NutritionAction.CloseSheets) }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Fermer")
                         }
                     }
                 }
@@ -853,7 +863,11 @@ private fun FoodPickerAndPortionSheet(
                         defaultSlot = defaultSlot,
                         targets = state.targets,
                         onSelectCombo = { combo -> onAction(NutritionAction.LogMealCombo(combo, defaultSlot)) },
-                        onDeleteCombo = { comboId -> onAction(NutritionAction.DeleteMealCombo(comboId)) }
+                        onDeleteCombo = { comboId -> onAction(NutritionAction.DeleteMealCombo(comboId)) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .nestedScroll(consumeSheetDrag)
                     )
                 } else {
                     AnimatedVisibility(visible = showBarcodeRow) {
@@ -979,16 +993,17 @@ private fun FoodPickerAndPortionSheet(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(340.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 16.dp)
+                            .weight(1f)
+                            .nestedScroll(consumeSheetDrag),
+                        contentPadding = PaddingValues(bottom = 20.dp)
                     ) {
                         if (state.remoteResults.isNotEmpty()) {
                             item(key = "remote_hdr") {
                                 Text(
                                     text = "Résultats en ligne OpenFoodFacts",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = WaterCyan
+                                    color = WaterCyan,
+                                    modifier = Modifier.padding(vertical = 4.dp)
                                 )
                             }
                             items(state.remoteResults, key = { "off_${it.externalKey ?: it.name}_${it.brand}" }) { food ->
@@ -1026,11 +1041,12 @@ private fun MealCombosPickerList(
     defaultSlot: MealSlot,
     targets: com.vitalpulse.app.domain.model.DailyTargets,
     onSelectCombo: (MealCombo) -> Unit,
-    onDeleteCombo: (Long) -> Unit
+    onDeleteCombo: (Long) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     if (combos.isEmpty()) {
         Column(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .padding(vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1046,11 +1062,9 @@ private fun MealCombosPickerList(
         return
     }
     LazyColumn(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(400.dp),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 16.dp)
+        contentPadding = PaddingValues(bottom = 20.dp)
     ) {
         items(combos, key = { it.id }) { combo ->
             val totals = remember(combo) { MealComboCalculator.computeComboTotals(combo) }
@@ -1113,14 +1127,19 @@ private fun FoodResultRow(
     onSelect: () -> Unit,
     onToggleFav: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onSelect)
+            .padding(vertical = 4.dp)
     ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onSelect)
+        ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1154,6 +1173,7 @@ private fun FoodResultRow(
                 }
             }
         }
+        }
     }
 }
 
@@ -1165,10 +1185,12 @@ private fun FoodPortionCalculatorContent(
     onAction: (NutritionAction) -> Unit
 ) {
     val preview = state.impactPreview
+    val consumeSheetDrag = rememberConsumeSheetVerticalDragConnection()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
+            .nestedScroll(consumeSheetDrag)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1191,6 +1213,9 @@ private fun FoodPortionCalculatorContent(
                         color = PulseOrange
                     )
                 }
+            }
+            IconButton(onClick = { onAction(NutritionAction.CloseSheets) }) {
+                Icon(Icons.Rounded.Close, contentDescription = "Fermer")
             }
         }
 

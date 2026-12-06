@@ -1,5 +1,6 @@
 package com.vitalpulse.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,7 +28,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocalFireDepartment
@@ -53,14 +57,17 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vitalpulse.app.domain.calculator.NumberFormatters
@@ -69,6 +76,7 @@ import com.vitalpulse.app.domain.model.GoalItem
 import com.vitalpulse.app.domain.model.GoalLinkedMetric
 import com.vitalpulse.app.domain.model.GoalType
 import com.vitalpulse.app.ui.components.VitalCard
+import com.vitalpulse.app.ui.components.rememberConsumeSheetVerticalDragConnection
 import com.vitalpulse.app.ui.theme.FatsAmber
 import com.vitalpulse.app.ui.theme.ProteinEmerald
 import com.vitalpulse.app.ui.theme.PulseOrange
@@ -117,6 +125,8 @@ fun GoalsScreenContent(
 ) {
     var completingGoal by remember { mutableStateOf<GoalItem?>(null) }
     var editingProgressGoal by remember { mutableStateOf<GoalItem?>(null) }
+    var showGoalIdeas by remember { mutableStateOf(false) }
+    var ideasPage by remember { mutableIntStateOf(0) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -143,15 +153,111 @@ fun GoalsScreenContent(
             ) {
                 item(key = "goals_hdr") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Objectifs & Défis",
-                            style = MaterialTheme.typography.headlineMedium
-                        )
-                        Text(
-                            text = "${state.activeCount} en cours · ${state.completedCount} accompli(s)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Objectifs & Défis",
+                                    style = MaterialTheme.typography.headlineMedium
+                                )
+                                Text(
+                                    text = "${state.activeCount} en cours · ${state.completedCount} accompli(s)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            FilterChip(
+                                selected = showGoalIdeas,
+                                onClick = { showGoalIdeas = !showGoalIdeas },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text("Idées") }
+                            )
+                        }
+                        AnimatedVisibility(visible = showGoalIdeas) {
+                            val visiblePresets = remember(ideasPage) {
+                                val start = (ideasPage * 3) % CURATED_GOAL_PRESETS.size
+                                List(3) { idx ->
+                                    CURATED_GOAL_PRESETS[(start + idx) % CURATED_GOAL_PRESETS.size]
+                                }
+                            }
+                            VitalCard(borderColor = WaterCyan.copy(alpha = 0.35f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Propositions d'objectifs",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = WaterCyan
+                                    )
+                                    TextButton(onClick = { ideasPage++ }) {
+                                        Icon(Icons.Rounded.Autorenew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Autres")
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    visiblePresets.forEach { preset ->
+                                        val alreadyExists = state.goals.any {
+                                            it.title.equals(preset.title, ignoreCase = true)
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = preset.title,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${preset.category.labelFr} · ${preset.description}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            FilledTonalButton(
+                                                enabled = !alreadyExists,
+                                                onClick = {
+                                                    onAction(
+                                                        GoalsAction.SaveGoal(
+                                                            GoalItem(
+                                                                title = preset.title,
+                                                                description = preset.description,
+                                                                category = preset.category,
+                                                                goalType = preset.goalType,
+                                                                targetValue = preset.targetValue,
+                                                                unit = preset.unit,
+                                                                linkedMetric = preset.linkedMetric
+                                                            )
+                                                        )
+                                                    )
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(if (alreadyExists) "Ajouté" else "+ Ajouter")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(GoalFilterTab.entries, key = { it.name }) { tab ->
                                 FilterChip(
@@ -494,6 +600,7 @@ private fun CreateGoalBottomSheet(
     onSave: (GoalItem) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val consumeSheetDrag = rememberConsumeSheetVerticalDragConnection()
     var title by remember { mutableStateOf(existing?.title.orEmpty()) }
     var description by remember { mutableStateOf(existing?.description.orEmpty()) }
     var category by remember { mutableStateOf(existing?.category ?: GoalCategory.SPORT) }
@@ -502,17 +609,69 @@ private fun CreateGoalBottomSheet(
     var currentVal by remember { mutableStateOf(existing?.let { NumberFormatters.formatClean(it.currentValue) } ?: "0") }
     var targetVal by remember { mutableStateOf(existing?.let { NumberFormatters.formatClean(it.targetValue) } ?: "30") }
     var unit by remember { mutableStateOf(existing?.unit ?: "pompes") }
+    var presetOffset by remember { mutableIntStateOf(0) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .nestedScroll(consumeSheetDrag)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Nouvel objectif à atteindre", style = MaterialTheme.typography.headlineSmall)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Nouvel objectif à atteindre", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Fermer")
+                }
+            }
+            if (existing == null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Propositions prêtes (1 tap) :",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = WaterCyan
+                    )
+                    TextButton(onClick = { presetOffset += 4 }) {
+                        Icon(Icons.Rounded.Autorenew, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Varier")
+                    }
+                }
+                val rotatedPresets = remember(presetOffset) {
+                    List(CURATED_GOAL_PRESETS.size) { i ->
+                        CURATED_GOAL_PRESETS[(i + presetOffset) % CURATED_GOAL_PRESETS.size]
+                    }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(rotatedPresets, key = { it.title }) { preset ->
+                        FilterChip(
+                            selected = title.equals(preset.title, ignoreCase = true),
+                            onClick = {
+                                title = preset.title
+                                description = preset.description
+                                category = preset.category
+                                goalType = preset.goalType
+                                linkedMetric = preset.linkedMetric
+                                currentVal = "0"
+                                targetVal = NumberFormatters.formatClean(preset.targetValue)
+                                unit = preset.unit
+                            },
+                            label = { Text(preset.title, maxLines = 1) }
+                        )
+                    }
+                }
+            }
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
@@ -691,3 +850,30 @@ private fun EditGoalProgressDialog(
         }
     )
 }
+
+private data class GoalPreset(
+    val title: String,
+    val description: String,
+    val category: GoalCategory,
+    val goalType: GoalType,
+    val targetValue: Double,
+    val unit: String,
+    val linkedMetric: GoalLinkedMetric = GoalLinkedMetric.NONE
+)
+
+private val CURATED_GOAL_PRESETS = listOf(
+    GoalPreset("40 pompes d'affilée", "Progression force haut du corps", GoalCategory.SPORT, GoalType.MILESTONE, 40.0, "pompes"),
+    GoalPreset("10 tractions strictes", "Force dos et biceps sans élan", GoalCategory.SPORT, GoalType.MILESTONE, 10.0, "tractions"),
+    GoalPreset("Gainage 2 minutes", "Stabilité abdominale complète", GoalCategory.SPORT, GoalType.MILESTONE, 120.0, "sec"),
+    GoalPreset("Courir 5 km sans pause", "Endurance cardio fondamentale", GoalCategory.SPORT, GoalType.MILESTONE, 5.0, "km"),
+    GoalPreset("Boire 2,5 L / jour", "Hydratation régulière chaque jour", GoalCategory.HYDRATATION, GoalType.DAILY_STREAK, 2500.0, "ml", GoalLinkedMetric.WATER_ML),
+    GoalPreset("Objectif protéines chaque jour", "Maintien & récupération musculaire", GoalCategory.NUTRITION, GoalType.DAILY_STREAK, 120.0, "g", GoalLinkedMetric.PROTEIN_G),
+    GoalPreset("Respecter mon budget calories", "Régularité calorique 14 jours", GoalCategory.NUTRITION, GoalType.DAILY_STREAK, 1.0, "jour", GoalLinkedMetric.CALORIES_KCAL),
+    GoalPreset("30 g de fibres par jour", "Digestion & micronutriments", GoalCategory.NUTRITION, GoalType.NUMERIC_TARGET, 30.0, "g"),
+    GoalPreset("0 soda sucré pendant 7 jours", "Réduction des sucres rapides", GoalCategory.HABITUDE, GoalType.DAILY_STREAK, 1.0, "jour"),
+    GoalPreset("5 fruits & légumes / jour", "Vitamines C, potassium et antioxydants", GoalCategory.NUTRITION, GoalType.DAILY_STREAK, 5.0, "portions"),
+    GoalPreset("8 000 pas par jour", "Activité NEAT quotidienne", GoalCategory.SPORT, GoalType.DAILY_STREAK, 8000.0, "pas"),
+    GoalPreset("15 min mobilité & étirements", "Récupération et souplesse", GoalCategory.HABITUDE, GoalType.DAILY_STREAK, 15.0, "min"),
+    GoalPreset("Lire 20 pages par soir", "Routine calme avant le sommeil", GoalCategory.HABITUDE, GoalType.DAILY_STREAK, 20.0, "pages"),
+    GoalPreset("Dormir 8 h régulièrement", "Récupération physique et nerveuse", GoalCategory.CORPS, GoalType.DAILY_STREAK, 8.0, "h")
+)

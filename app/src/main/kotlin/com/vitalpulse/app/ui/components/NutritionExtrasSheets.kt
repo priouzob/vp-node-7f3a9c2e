@@ -4,12 +4,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -60,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -152,6 +155,7 @@ fun NutrientFocusBottomSheet(
     onCustomizeFood: (FoodItem, MealSlot) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val consumeSheetDrag = rememberConsumeSheetVerticalDragConnection()
     var selectedSlot by remember(focus) {
         mutableStateOf(
             if (focus == NutrientFocus.WATER) MealSlot.BOISSON else MealSlot.COLLATION
@@ -177,6 +181,7 @@ fun NutrientFocusBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .fillMaxHeight(0.88f)
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -243,60 +248,62 @@ fun NutrientFocusBottomSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp)
+                        .weight(1f)
+                        .nestedScroll(consumeSheetDrag),
+                    contentPadding = PaddingValues(bottom = 20.dp)
                 ) {
                     items(suggestions, key = { "${it.food?.id ?: 0L}_${it.title}" }) { sug ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    sug.food?.let { food ->
-                                        onDismiss()
-                                        onCustomizeFood(food, selectedSlot)
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        sug.food?.let { food ->
+                                            onDismiss()
+                                            onCustomizeFood(food, selectedSlot)
+                                        }
                                     }
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = sug.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${sug.subtitle} · ${sug.servingLabel}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = sug.matchReason,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = accentColor,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                FilledTonalButton(
-                                    onClick = { onQuickAdd(sug, selectedSlot) },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Ajouter")
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = sug.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${sug.subtitle} · ${sug.servingLabel}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = sug.matchReason,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = accentColor,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    FilledTonalButton(
+                                        onClick = { onQuickAdd(sug, selectedSlot) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Ajouter")
+                                    }
                                 }
                             }
                         }
@@ -385,6 +392,7 @@ fun ShoppingListBottomSheet(
     onAddExclusion: (String) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val consumeSheetDrag = rememberConsumeSheetVerticalDragConnection()
     var itemName by remember { mutableStateOf("") }
     var itemQty by remember { mutableStateOf("") }
     var showAllergyPanel by remember { mutableStateOf(false) }
@@ -432,6 +440,7 @@ fun ShoppingListBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .fillMaxHeight(0.90f)
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -453,8 +462,13 @@ fun ShoppingListBottomSheet(
                         )
                     }
                 }
-                if (items.any { it.isChecked }) {
-                    TextButton(onClick = onClearChecked) { Text("Purger cochés") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (items.any { it.isChecked }) {
+                        TextButton(onClick = onClearChecked) { Text("Purger") }
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Fermer")
+                    }
                 }
             }
 
@@ -618,8 +632,9 @@ fun ShoppingListBottomSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .weight(1f)
+                        .nestedScroll(consumeSheetDrag),
+                    contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
                     items(items, key = { it.id }) { item ->
                         Row(
