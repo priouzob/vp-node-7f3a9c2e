@@ -51,8 +51,7 @@ jobs:
 
       - name: Build Release APK
         env:
-          VP_VERSION_CODE: ${{ 1000 + github.run_number }}
-          VP_VERSION_NAME: 1.0.${{ github.run_number }}-${{ github.sha }}
+          VP_RUN_NUMBER: ${{ github.run_number }}
           VP_GIT_SHA: ${{ github.sha }}
           VP_REPO_OWNER: ${{ github.repository_owner }}
           VP_REPO_NAME: ${{ github.event.repository.name }}
@@ -64,18 +63,21 @@ jobs:
           VP_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          export VP_VERSION_NAME="1.0.${{ github.run_number }}-${SHORT_SHA}"
+          export VP_VERSION_CODE=$((1000 + VP_RUN_NUMBER))
+          export VP_VERSION_NAME="1.0.${VP_RUN_NUMBER}-${SHORT_SHA}"
           export VP_GIT_SHA="${SHORT_SHA}"
           ./gradlew assembleRelease --no-daemon
 
       - name: Package APK and release-manifest.json
         id: package
+        env:
+          VP_RUN_NUMBER: ${{ github.run_number }}
         run: |
           mkdir -p dist
           SHORT_SHA="${GITHUB_SHA::7}"
-          VC=$((1000 + ${{ github.run_number }}))
-          VNAME="1.0.${{ github.run_number }}-${SHORT_SHA}"
-          TAG="v1.0.${{ github.run_number }}"
+          VC=$((1000 + VP_RUN_NUMBER))
+          VNAME="1.0.${VP_RUN_NUMBER}-${SHORT_SHA}"
+          TAG="v1.0.${VP_RUN_NUMBER}"
           APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           APK_OUT="dist/VitalPulse-${TAG}.apk"
           cp "$APK_SRC" "$APK_OUT"
