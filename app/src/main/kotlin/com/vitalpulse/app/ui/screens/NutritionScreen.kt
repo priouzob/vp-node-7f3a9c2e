@@ -727,19 +727,22 @@ fun NutritionScreenContent(
             }
 
             if (showFridgeSheet) {
-                val allFoodNames = remember(state.allFoods) {
-                    state.allFoods.take(1500).map { it.name }.distinct()
-                }
                 FridgeRecipesBottomSheet(
                     pantryItems = state.fridgeItems,
                     recipes = state.fridgeRecipes,
-                    allFoodNames = allFoodNames,
+                    allFoods = state.allFoods,
+                    targets = state.targets,
                     onDismiss = { showFridgeSheet = false },
-                    onAddPantryItem = { onAction(NutritionAction.AddFridgeIngredient(it)) },
+                    onAddPantryItem = { name, amount, isLiq ->
+                        onAction(NutritionAction.AddFridgeIngredient(name, amount, isLiq))
+                    },
+                    onUpdatePantryAmount = { name, amt ->
+                        onAction(NutritionAction.UpdateFridgeIngredientAmount(name, amt))
+                    },
                     onRemovePantryItem = { onAction(NutritionAction.RemoveFridgeIngredient(it)) },
                     onClearPantry = { onAction(NutritionAction.ClearFridgeIngredients) },
-                    onLogRecipe = { recipe, slot, mult ->
-                        onAction(NutritionAction.LogFridgeRecipe(recipe, slot, mult))
+                    onLogRecipe = { recipe, slot, mult, overrides ->
+                        onAction(NutritionAction.LogFridgeRecipe(recipe, slot, mult, overrides))
                         showFridgeSheet = false
                     },
                     onAddMissingToShopping = { missing ->

@@ -21,6 +21,15 @@ interface PlannerDao {
     @Query("SELECT * FROM task_templates WHERE isActive = 1 ORDER BY sortOrder ASC, id ASC")
     suspend fun getActiveTemplatesOnce(): List<TaskTemplateEntity>
 
+    @Query("SELECT * FROM task_templates ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllTemplatesOnce(): List<TaskTemplateEntity>
+
+    @Query("DELETE FROM task_templates WHERE id IN (:ids)")
+    suspend fun deleteTemplatesByIds(ids: List<Long>)
+
+    @Query("DELETE FROM daily_task_instances WHERE id IN (:ids)")
+    suspend fun deleteTasksByIds(ids: List<Long>)
+
     @Query("SELECT * FROM task_templates WHERE id = :id")
     suspend fun getTemplateById(id: Long): TaskTemplateEntity?
 

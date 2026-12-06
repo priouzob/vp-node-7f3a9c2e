@@ -5,7 +5,9 @@ import com.vitalpulse.app.data.local.dao.FoodDao
 import com.vitalpulse.app.data.local.dao.GoalDao
 import com.vitalpulse.app.data.local.dao.PlannerDao
 import com.vitalpulse.app.data.local.dao.ProfileDao
+import com.vitalpulse.app.data.local.mapper.toDomain
 import com.vitalpulse.app.data.local.mapper.toEntity
+import com.vitalpulse.app.domain.calculator.SchedulePlannerEngine
 import com.vitalpulse.app.domain.model.BlueprintItemSpec
 import com.vitalpulse.app.domain.model.DayBlueprint
 import com.vitalpulse.app.domain.model.DayOverride
@@ -75,6 +77,7 @@ class CuratedDataSeeder @Inject constructor(
                 seedStarterMealCombosIfEmpty()
                 seedInitialWeightIfEmpty()
                 seedStarterTemplatesAndBlueprints()
+                cleanupDuplicateTemplatesAndTasks()
                 seedStarterGoals()
             }
             initialized = true
@@ -477,6 +480,30 @@ class CuratedDataSeeder @Inject constructor(
             )
         )
         goalDao.insertGoals(starters.map { it.toEntity() })
+    }
+
+    private suspend fun cleanupDuplicateTemplatesAndTasks() {
+        val allTemplates = plannerDao.getAllTemplatesOnce().map { it.toDomain() }
+        val dupTplMap = SchedulePlannerEngine.findDuplicateTemplateIdsToRemove(allTemplates)
+        if (dupTplMap.isNotEmpty()) {
+            val allTasks = plannerDao.getAllTasksOnce().map { it.toDomain() }
+            allTasks.forEach { task ->
+                val keepId = task.templateId?.let { dupTplMap[it] }
+                if (keepId != null) {
+                    plannerDao.updateTask(task.copy(templateId = keepId).toEntity())
+                }
+            }
+            dupTplMap.keys.chunked(200).forEach { chunk ->
+                plannerDao.deleteTemplatesByIds(chunk)
+            }
+        }
+        val allTasksAfter = plannerDao.getAllTasksOnce().map { it.toDomain() }
+        val dupTaskIds = SchedulePlannerEngine.findDuplicateTaskIdsToRemove(allTasksAfter)
+        if (dupTaskIds.isNotEmpty()) {
+            dupTaskIds.chunked(200).forEach { chunk ->
+                plannerDao.deleteTasksByIds(chunk)
+            }
+        }
     }
 
     companion object {

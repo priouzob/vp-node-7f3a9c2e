@@ -38,6 +38,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -91,6 +93,7 @@ class VitalPulseRepository @Inject constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val widgetRefresher: WidgetRefresher = NoOpWidgetRefresher
 ) {
+    private val taskGenerationMutex = Mutex()
 
     fun observeProfile(): Flow<UserProfile> =
         profileDao.observeProfile()
@@ -303,32 +306,39 @@ class VitalPulseRepository @Inject constructor(
 
     suspend fun ensureTasksGeneratedForDate(date: LocalDate) = withContext(ioDispatcher) {
         seeder.ensureSeeded()
-        val epochDay = date.toEpochDay()
-        val templates = plannerDao.getActiveTemplatesOnce().map { it.toDomain() }
-        val existing = plannerDao.getTasksForDateOnce(epochDay).map { it.toDomain() }
-        val dayOverride = plannerDao.getDayOverrideOnce(epochDay)?.toDomain()
-
-        val missing = SchedulePlannerEngine.computeNewInstancesForDate(
-            date = date,
-            templates = templates,
-            existingForDate = existing,
-            dayOverride = dayOverride
-        )
-        if (missing.isNotEmpty()) {
-            val totalWater = foodDao.getLogsForDateOnce(epochDay).filter { !it.isPlanned }.sumOf { it.waterMl }
-            val synced = missing.map { inst ->
-                if (inst.taskType == TaskType.HYDRATION && totalWater > 0) {
-                    val done = totalWater >= inst.targetValue
-                    inst.copy(
-                        currentValue = totalWater.toDouble(),
-                        isCompleted = done,
-                        completedAtMillis = if (done) System.currentTimeMillis() else null
-                    )
-                } else {
-                    inst
-                }
+        taskGenerationMutex.withLock {
+            val epochDay = date.toEpochDay()
+            val templates = plannerDao.getActiveTemplatesOnce().map { it.toDomain() }
+            var existing = plannerDao.getTasksForDateOnce(epochDay).map { it.toDomain() }
+            val duplicateIds = SchedulePlannerEngine.findDuplicateTaskIdsToRemove(existing)
+            if (duplicateIds.isNotEmpty()) {
+                duplicateIds.chunked(200).forEach { chunk -> plannerDao.deleteTasksByIds(chunk) }
+                existing = plannerDao.getTasksForDateOnce(epochDay).map { it.toDomain() }
             }
-            plannerDao.insertTasks(synced.map { it.toEntity() })
+            val dayOverride = plannerDao.getDayOverrideOnce(epochDay)?.toDomain()
+
+            val missing = SchedulePlannerEngine.computeNewInstancesForDate(
+                date = date,
+                templates = templates,
+                existingForDate = existing,
+                dayOverride = dayOverride
+            )
+            if (missing.isNotEmpty()) {
+                val totalWater = foodDao.getLogsForDateOnce(epochDay).filter { !it.isPlanned }.sumOf { it.waterMl }
+                val synced = missing.map { inst ->
+                    if (inst.taskType == TaskType.HYDRATION && totalWater > 0) {
+                        val done = totalWater >= inst.targetValue
+                        inst.copy(
+                            currentValue = totalWater.toDouble(),
+                            isCompleted = done,
+                            completedAtMillis = if (done) System.currentTimeMillis() else null
+                        )
+                    } else {
+                        inst
+                    }
+                }
+                plannerDao.insertTasks(synced.map { it.toEntity() })
+            }
         }
     }
 
@@ -705,6 +715,22 @@ class VitalPulseRepository @Inject constructor(
             }
             if (backup.tasks.isNotEmpty()) {
                 plannerDao.insertTasks(backup.tasks.map { it.copy(id = 0L).toEntity() })
+            }
+            val dupTplMap = SchedulePlannerEngine.findDuplicateTemplateIdsToRemove(
+                plannerDao.getAllTemplatesOnce().map { it.toDomain() }
+            )
+            if (dupTplMap.isNotEmpty()) {
+                plannerDao.getAllTasksOnce().map { it.toDomain() }.forEach { task ->
+                    val keepId = task.templateId?.let { dupTplMap[it] }
+                    if (keepId != null) plannerDao.updateTask(task.copy(templateId = keepId).toEntity())
+                }
+                dupTplMap.keys.chunked(200).forEach { plannerDao.deleteTemplatesByIds(it) }
+            }
+            val dupTaskIds = SchedulePlannerEngine.findDuplicateTaskIdsToRemove(
+                plannerDao.getAllTasksOnce().map { it.toDomain() }
+            )
+            if (dupTaskIds.isNotEmpty()) {
+                dupTaskIds.chunked(200).forEach { plannerDao.deleteTasksByIds(it) }
             }
             if (backup.weightEntries.isNotEmpty()) {
                 backup.weightEntries.forEach { profileDao.upsertWeightEntry(it.copy(id = 0L).toEntity()) }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,9 +28,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -37,12 +40,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,12 +60,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vitalpulse.app.domain.calculator.FoodSearchMatcher
 import com.vitalpulse.app.domain.calculator.FridgeRecipeEngine
 import com.vitalpulse.app.domain.calculator.FridgeRecipeSuggestion
 import com.vitalpulse.app.domain.calculator.NumberFormatters
+import com.vitalpulse.app.domain.model.DailyTargets
+import com.vitalpulse.app.domain.model.FoodItem
+import com.vitalpulse.app.domain.model.FridgePantryItem
 import com.vitalpulse.app.domain.model.MealSlot
 import com.vitalpulse.app.ui.theme.FatsAmber
 import com.vitalpulse.app.ui.theme.MicroTeal
@@ -80,17 +85,26 @@ private enum class FridgeFilter(val labelFr: String) {
     QUICK("Rapides ≤ 10m")
 }
 
+private data class QuantityEditTarget(
+    val label: String,
+    val initialAmount: Double,
+    val unitLabel: String,
+    val onConfirm: (Double) -> Unit
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FridgeRecipesBottomSheet(
-    pantryItems: List<String>,
+    pantryItems: List<FridgePantryItem>,
     recipes: List<FridgeRecipeSuggestion>,
-    allFoodNames: List<String> = emptyList(),
+    allFoods: List<FoodItem>,
+    targets: DailyTargets,
     onDismiss: () -> Unit,
-    onAddPantryItem: (String) -> Unit,
+    onAddPantryItem: (String, Double?, Boolean) -> Unit,
+    onUpdatePantryAmount: (String, Double) -> Unit,
     onRemovePantryItem: (String) -> Unit,
     onClearPantry: () -> Unit,
-    onLogRecipe: (FridgeRecipeSuggestion, MealSlot, Double) -> Unit,
+    onLogRecipe: (FridgeRecipeSuggestion, MealSlot, Double, Map<Int, Double>) -> Unit,
     onAddMissingToShopping: (List<String>) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -98,19 +112,21 @@ fun FridgeRecipesBottomSheet(
     var input by remember { mutableStateOf("") }
     var expandedRecipeId by remember { mutableStateOf<String?>(null) }
     var activeFilter by remember { mutableStateOf(FridgeFilter.ALL) }
+    var editTarget by remember { mutableStateOf<QuantityEditTarget?>(null) }
 
-    val autocompleteSuggestions = remember(input, allFoodNames, pantryItems) {
+    // Ranked search across ALL 15,000+ foods whenever user types 2+ chars
+    val catalogMatches = remember(input, allFoods, pantryItems) {
         val normInput = FoodSearchMatcher.normalize(input)
         if (normInput.length < 2) {
             emptyList()
         } else {
-            (FridgeRecipeEngine.quickPantryChips + allFoodNames)
-                .distinct()
-                .filter { candidate ->
-                    pantryItems.none { it.equals(candidate, ignoreCase = true) } &&
-                        FoodSearchMatcher.normalize(candidate).contains(normInput)
-                }
-                .take(6)
+            FoodSearchMatcher.filterAndRank(
+                foods = allFoods,
+                query = input,
+                maxResults = 25
+            ).filter { food ->
+                pantryItems.none { it.name.equals(food.name, ignoreCase = true) }
+            }
         }
     }
 
@@ -146,7 +162,7 @@ fun FridgeRecipesBottomSheet(
                     Column {
                         Text("Frigo & Recettes", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "Calories, macros & micronutriments calculés selon vos aliments",
+                            "${allFoods.size} produits disponibles · quantités modifiables en g/ml",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -170,13 +186,29 @@ fun FridgeRecipesBottomSheet(
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    label = { Text("Aliment chez vous (ex : beurre, œufs, poulet)") },
+                    label = { Text("Chercher aliment (ex : mayonnaise allégée, compote, poulet)") },
                     singleLine = true,
+                    trailingIcon = {
+                        if (input.isNotEmpty()) {
+                            IconButton(onClick = { input = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Effacer")
+                            }
+                        }
+                    },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
                         onDone = {
                             if (input.isNotBlank()) {
-                                onAddPantryItem(input)
+                                val topHit = catalogMatches.firstOrNull()
+                                if (topHit != null) {
+                                    onAddPantryItem(
+                                        topHit.name,
+                                        FridgeRecipeEngine.defaultPortionForFood(topHit),
+                                        topHit.isLiquid
+                                    )
+                                } else {
+                                    onAddPantryItem(input.trim(), null, false)
+                                }
                                 input = ""
                             }
                         }
@@ -186,7 +218,7 @@ fun FridgeRecipesBottomSheet(
                 FilledTonalButton(
                     enabled = input.isNotBlank(),
                     onClick = {
-                        onAddPantryItem(input)
+                        onAddPantryItem(input.trim(), null, false)
                         input = ""
                     }
                 ) {
@@ -194,56 +226,125 @@ fun FridgeRecipesBottomSheet(
                 }
             }
 
-            if (autocompleteSuggestions.isNotEmpty()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(autocompleteSuggestions, key = { "auto_$it" }) { match ->
-                        SuggestionChip(
-                            onClick = {
-                                onAddPantryItem(match)
-                                input = ""
-                            },
-                            label = {
-                                Text(
-                                    "+ $match",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+            // Live catalog picker showing all matching variants (brand + kcal + realistic serving)
+            if (catalogMatches.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp)
+                            .nestedScroll(consumeSheetDrag),
+                        contentPadding = PaddingValues(vertical = 4.dp)
+                    ) {
+                        items(catalogMatches, key = { "cat_${it.id}_${it.externalKey.orEmpty()}" }) { food ->
+                            val defAmt = FridgeRecipeEngine.defaultPortionForFood(food)
+                            val unit = if (food.isLiquid) "ml" else "g"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onAddPantryItem(food.name, defAmt, food.isLiquid)
+                                        input = ""
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = food.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val brandPart = food.brand.takeIf { it.isNotBlank() }?.let { "$it · " }.orEmpty()
+                                    Text(
+                                        text = "$brandPart${food.per100.kcal.roundToInt()} kcal/100g · défaut ${NumberFormatters.formatClean(defAmt)} $unit",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(Icons.Rounded.Add, contentDescription = "Ajouter", tint = PulseOrange)
                             }
-                        )
+                            HorizontalDivider(thickness = 0.5.dp)
+                        }
                     }
                 }
             }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(FridgeRecipeEngine.quickPantryChips, key = { it }) { quick ->
-                    val active = pantryItems.any { it.equals(quick, ignoreCase = true) }
+                    val active = pantryItems.any { it.name.equals(quick, ignoreCase = true) }
                     FilterChip(
                         selected = active,
                         onClick = {
-                            if (active) onRemovePantryItem(quick) else onAddPantryItem(quick)
+                            if (active) onRemovePantryItem(quick) else onAddPantryItem(quick, null, false)
                         },
                         label = { Text(quick, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
                     )
                 }
             }
 
+            // Editable pantry items with tap-to-change grammes/ml
             if (pantryItems.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(pantryItems, key = { "pantry_$it" }) { item ->
-                        InputChip(
-                            selected = true,
-                            onClick = { onRemovePantryItem(item) },
-                            label = { Text(item, style = MaterialTheme.typography.labelSmall) },
-                            trailingIcon = {
-                                Icon(Icons.Rounded.Close, contentDescription = "Retirer", modifier = Modifier.size(14.dp))
+                    items(pantryItems, key = { "pantry_${it.name}" }) { item ->
+                        val unitLabel = if (item.isLiquid) "ml" else "g"
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.clickable {
+                                        editTarget = QuantityEditTarget(
+                                            label = item.name,
+                                            initialAmount = item.amountGramsOrMl,
+                                            unitLabel = unitLabel,
+                                            onConfirm = { newVal -> onUpdatePantryAmount(item.name, newVal) }
+                                        )
+                                    }
+                                ) {
+                                    Text(
+                                        text = item.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${NumberFormatters.formatClean(item.amountGramsOrMl)} $unitLabel ✎",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PulseOrange,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onRemovePantryItem(item.name) },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Retirer", modifier = Modifier.size(14.dp))
+                                }
                             }
-                        )
+                        }
                     }
                 }
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(FridgeFilter.entries) { filter ->
+                    items(FridgeFilter.entries, key = { it.name }) { filter ->
                         FilterChip(
                             selected = activeFilter == filter,
                             onClick = { activeFilter = filter },
@@ -262,7 +363,7 @@ fun FridgeRecipesBottomSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Ajoutez au moins un ou deux aliments que vous avez chez vous (ex : Beurre, Œufs, Emmental, Poulet…) pour découvrir des recettes adaptées avec leurs calories, macros et micronutriments complets.",
+                        text = "Tapez un aliment pour rechercher parmi ${allFoods.size} produits (ex : mayonnaise allégée, compote sans sucres, poulet, œufs…) et réglez sa quantité exacte en g/ml.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(14.dp)
@@ -276,7 +377,7 @@ fun FridgeRecipesBottomSheet(
                 ) {
                     Text(
                         text = if (recipes.isEmpty()) {
-                            "Ajoutez un second ingrédient pour assembler une recette complète."
+                            "Ajoutez un second ingrédient pour assembler une recette ou assiette complète."
                         } else {
                             "Aucune recette pour ce filtre. Essayez « Toutes » ou ajoutez un aliment."
                         },
@@ -298,11 +399,22 @@ fun FridgeRecipesBottomSheet(
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                             FridgeRecipeCard(
                                 recipe = recipe,
+                                targets = targets,
                                 expanded = isExpanded,
                                 onToggleExpand = {
                                     expandedRecipeId = if (isExpanded) null else recipe.id
                                 },
-                                onLogRecipe = { slot, mult -> onLogRecipe(recipe, slot, mult) },
+                                onRequestEditIngredient = { label, currentAmt, unitLbl, applyFn ->
+                                    editTarget = QuantityEditTarget(
+                                        label = label,
+                                        initialAmount = currentAmt,
+                                        unitLabel = unitLbl,
+                                        onConfirm = applyFn
+                                    )
+                                },
+                                onLogRecipe = { slot, mult, overrides ->
+                                    onLogRecipe(recipe, slot, mult, overrides)
+                                },
                                 onAddMissing = { onAddMissingToShopping(recipe.missingNames) }
                             )
                         }
@@ -311,23 +423,40 @@ fun FridgeRecipesBottomSheet(
             }
         }
     }
+
+    editTarget?.let { target ->
+        EditQuantityDialog(
+            target = target,
+            onDismiss = { editTarget = null },
+            onConfirm = { newVal ->
+                target.onConfirm(newVal)
+                editTarget = null
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FridgeRecipeCard(
     recipe: FridgeRecipeSuggestion,
+    targets: DailyTargets,
     expanded: Boolean,
     onToggleExpand: () -> Unit,
-    onLogRecipe: (MealSlot, Double) -> Unit,
+    onRequestEditIngredient: (String, Double, String, (Double) -> Unit) -> Unit,
+    onLogRecipe: (MealSlot, Double, Map<Int, Double>) -> Unit,
     onAddMissing: () -> Unit
 ) {
     val badgeColor = if (recipe.matchPercent == 100) ProteinEmerald else FatsAmber
     var portionMult by remember(recipe.id) { mutableDoubleStateOf(1.0) }
     var targetSlot by remember(recipe.id) { mutableStateOf(recipe.defaultMealSlot) }
+    var ingOverrides by remember(recipe.id, recipe.ingredients) { mutableStateOf<Map<Int, Double>>(emptyMap()) }
 
-    val t = recipe.totals
-    val p = recipe.percentages
+    val adjustedRecipe = remember(recipe, ingOverrides, targets) {
+        FridgeRecipeEngine.recomputeRecipeWithQuantities(recipe, ingOverrides, targets)
+    }
+    val t = adjustedRecipe.totals
+    val p = adjustedRecipe.percentages
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -349,13 +478,13 @@ private fun FridgeRecipeCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = recipe.title,
+                        text = adjustedRecipe.title,
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${recipe.prepMinutes} min · ${recipe.profileNote}",
+                        text = "${adjustedRecipe.prepMinutes} min · ${adjustedRecipe.profileNote}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -365,7 +494,7 @@ private fun FridgeRecipeCard(
                     color = badgeColor.copy(alpha = 0.16f)
                 ) {
                     Text(
-                        text = if (recipe.missingNames.isEmpty()) "100 % prêt" else "${recipe.matchPercent}% · -${recipe.missingNames.size}",
+                        text = if (adjustedRecipe.missingNames.isEmpty()) "100 % prêt" else "${adjustedRecipe.matchPercent}% · -${adjustedRecipe.missingNames.size}",
                         style = MaterialTheme.typography.labelSmall,
                         color = badgeColor,
                         fontWeight = FontWeight.Bold,
@@ -411,7 +540,6 @@ private fun FridgeRecipeCard(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     HorizontalDivider()
 
-                    // Full nutrition details including sugars, saturated fat, salt
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow
@@ -429,8 +557,7 @@ private fun FridgeRecipeCard(
                         }
                     }
 
-                    // Portion & MealSlot controls
-                    Text("Portion :", style = MaterialTheme.typography.labelSmall)
+                    Text("Portion globale :", style = MaterialTheme.typography.labelSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(0.5, 1.0, 1.5, 2.0).forEach { mult ->
                             FilterChip(
@@ -452,25 +579,69 @@ private fun FridgeRecipeCard(
                         }
                     }
 
-                    Text("Ingrédients :", style = MaterialTheme.typography.labelLarge)
-                    recipe.ingredients.forEach { ing ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (ing.inPantry) Icons.Rounded.Check else Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = if (ing.inPantry) ProteinEmerald else FatsAmber,
-                                modifier = Modifier.size(14.dp)
-                            )
+                    Text("Ingrédients (touchez la quantité pour modifier en g/ml) :", style = MaterialTheme.typography.labelLarge)
+                    adjustedRecipe.ingredients.forEachIndexed { idx, ing ->
+                        val unit = if (ing.isLiquid) "ml" else "g"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = if (ing.inPantry) Icons.Rounded.Check else Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = if (ing.inPantry) ProteinEmerald else FatsAmber,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "${ing.labelFr} · ${(ing.nutrition.kcal * portionMult).roundToInt()} kcal",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (ing.inPantry) MaterialTheme.colorScheme.onSurface else FatsAmber,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "${ing.labelFr} · ${(ing.nutrition.kcal * portionMult).roundToInt()} kcal",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (ing.inPantry) MaterialTheme.colorScheme.onSurface else FatsAmber
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        onRequestEditIngredient(
+                                            ing.labelFr.substringBefore(" (").trim(),
+                                            ing.amountGramsOrMl,
+                                            unit
+                                        ) { newAmt ->
+                                            ingOverrides = ingOverrides + (idx to newAmt)
+                                        }
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${NumberFormatters.formatClean(ing.amountGramsOrMl)} $unit",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PulseOrange,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = PulseOrange, modifier = Modifier.size(11.dp))
+                                }
+                            }
                         }
                     }
+
                     Text("Préparation :", style = MaterialTheme.typography.labelLarge)
-                    recipe.steps.forEachIndexed { idx, step ->
+                    adjustedRecipe.steps.forEachIndexed { idx, step ->
                         Text(
                             text = "${idx + 1}. $step",
                             style = MaterialTheme.typography.bodySmall,
@@ -485,7 +656,7 @@ private fun FridgeRecipeCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = { onLogRecipe(targetSlot, portionMult) },
+                    onClick = { onLogRecipe(targetSlot, portionMult, ingOverrides) },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -493,7 +664,7 @@ private fun FridgeRecipeCard(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Logger (${targetSlot.labelFr})", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (recipe.missingNames.isNotEmpty()) {
+                if (adjustedRecipe.missingNames.isNotEmpty()) {
                     OutlinedButton(
                         onClick = onAddMissing,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
@@ -506,4 +677,59 @@ private fun FridgeRecipeCard(
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditQuantityDialog(
+    target: QuantityEditTarget,
+    onDismiss: () -> Unit,
+    onConfirm: (Double) -> Unit
+) {
+    var qtyText by remember(target) { mutableStateOf(NumberFormatters.formatClean(target.initialAmount)) }
+    val parsed = qtyText.replace(',', '.').toDoubleOrNull()?.coerceIn(1.0, 2000.0)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Quantité (${target.unitLabel})", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = target.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                OutlinedTextField(
+                    value = qtyText,
+                    onValueChange = { qtyText = it },
+                    label = { Text("Quantité en ${target.unitLabel}") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(15.0, 30.0, 50.0, 100.0, 150.0, 200.0).forEach { preset ->
+                        FilterChip(
+                            selected = parsed != null && kotlin.math.abs(parsed - preset) < 0.1,
+                            onClick = { qtyText = NumberFormatters.formatClean(preset) },
+                            label = { Text("${NumberFormatters.formatClean(preset)} ${target.unitLabel}") }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = parsed != null,
+                onClick = { if (parsed != null) onConfirm(parsed) }
+            ) {
+                Text("Valider")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Annuler") }
+        }
+    )
 }

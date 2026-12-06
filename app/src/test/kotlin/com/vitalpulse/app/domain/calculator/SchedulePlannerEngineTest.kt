@@ -176,4 +176,81 @@ class SchedulePlannerEngineTest {
         assertEquals(25.0, sug?.suggestedTargetValue ?: 0.0, 0.01)
         assertEquals(3, sug?.consecutiveSuccessCount)
     }
+
+    @Test
+    fun `deduplicate tasks removes duplicate seeded or imported routines while keeping highest progress`() {
+        val day = LocalDate.of(2026, 12, 6).toEpochDay()
+        val waterLow = DailyTaskInstance(
+            id = 1L,
+            dateEpochDay = day,
+            templateId = 1L,
+            title = "Boire 2 L d'eau",
+            notes = "Hydratation répartie sur la journée",
+            category = TaskCategory.HYDRATATION,
+            taskType = TaskType.HYDRATION,
+            currentValue = 250.0,
+            targetValue = 2000.0,
+            unit = "ml",
+            scheduledTime = "08:00"
+        )
+        val waterHigh = waterLow.copy(
+            id = 5L,
+            templateId = 9L, // Simulate duplicate from imported templateId
+            currentValue = 784.0
+        )
+        val milkDone = DailyTaskInstance(
+            id = 2L,
+            dateEpochDay = day,
+            templateId = 2L,
+            title = "Boire 30 cl de lait",
+            notes = "Apport calcium",
+            category = TaskCategory.ALIMENTATION,
+            taskType = TaskType.NUTRITION,
+            currentValue = 300.0,
+            targetValue = 300.0,
+            unit = "ml",
+            scheduledTime = "08:30",
+            isCompleted = true
+        )
+        val milkDup = milkDone.copy(id = 6L, currentValue = 0.0, isCompleted = false)
+
+        val toRemove = SchedulePlannerEngine.findDuplicateTaskIdsToRemove(
+            listOf(waterLow, waterHigh, milkDone, milkDup)
+        )
+        assertEquals(setOf(1L, 6L), toRemove.toSet())
+    }
+
+    @Test
+    fun `computeNewInstancesForDate skips templates whose signature already exists without templateId`() {
+        val date = LocalDate.of(2026, 12, 10)
+        val tpl = TaskTemplate(
+            id = 12L,
+            title = "Boire 30 cl de lait",
+            category = TaskCategory.ALIMENTATION,
+            taskType = TaskType.NUTRITION,
+            targetValue = 300.0,
+            unit = "ml",
+            scheduledTime = "08:30",
+            daysOfWeekMask = WeekMask.ALL_DAYS
+        )
+        val existingImported = DailyTaskInstance(
+            id = 50L,
+            dateEpochDay = date.toEpochDay(),
+            templateId = null,
+            title = "Boire 30 cl de lait",
+            category = TaskCategory.ALIMENTATION,
+            taskType = TaskType.NUTRITION,
+            targetValue = 300.0,
+            unit = "ml",
+            scheduledTime = "08:30"
+        )
+
+        val missing = SchedulePlannerEngine.computeNewInstancesForDate(
+            date = date,
+            templates = listOf(tpl),
+            existingForDate = listOf(existingImported),
+            dayOverride = null
+        )
+        assertTrue(missing.isEmpty())
+    }
 }

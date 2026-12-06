@@ -147,6 +147,12 @@ fun VitalCard(
         label = "vitalCardPressScale"
     )
 
+    val resolvedContainerColor = if (containerColor.alpha < 0.99f) {
+        containerColor.compositeOver(MaterialTheme.colorScheme.surface)
+    } else {
+        containerColor
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -174,7 +180,7 @@ fun VitalCard(
                 }
             ),
         shape = shape,
-        color = containerColor,
+        color = resolvedContainerColor,
         border = BorderStroke(1.dp, borderColor),
         shadowElevation = 2.dp
     ) {

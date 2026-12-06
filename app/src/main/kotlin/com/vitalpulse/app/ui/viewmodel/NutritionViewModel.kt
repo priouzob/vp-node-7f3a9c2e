@@ -18,6 +18,7 @@ import com.vitalpulse.app.domain.model.FoodCategory
 import com.vitalpulse.app.domain.model.FoodItem
 import com.vitalpulse.app.domain.model.FoodLogEntry
 import com.vitalpulse.app.domain.model.FoodSource
+import com.vitalpulse.app.domain.model.FridgePantryItem
 import com.vitalpulse.app.domain.model.HealthDailyActivity
 import com.vitalpulse.app.domain.model.MacroGapSuggestion
 import com.vitalpulse.app.domain.model.MealCombo
@@ -105,7 +106,7 @@ data class NutritionUiState(
     val shoppingItems: List<ShoppingItem> = emptyList(),
     val shoppingExclusions: List<String> = emptyList(),
     val shoppingDaysAhead: Int = 7,
-    val fridgeItems: List<String> = emptyList(),
+    val fridgeItems: List<FridgePantryItem> = emptyList(),
     val fridgeRecipes: List<FridgeRecipeSuggestion> = emptyList(),
     val isRestDay: Boolean = false,
     val restDayCyclingActive: Boolean = false,
@@ -169,13 +170,19 @@ sealed interface NutritionAction {
     data class AddShoppingExclusion(val term: String) : NutritionAction
     data class OpenNutrientFocus(val focus: NutrientFocus) : NutritionAction
     data object CloseNutrientFocus : NutritionAction
-    data class AddFridgeIngredient(val name: String) : NutritionAction
+    data class AddFridgeIngredient(
+        val name: String,
+        val amountGramsOrMl: Double? = null,
+        val isLiquid: Boolean = false
+    ) : NutritionAction
+    data class UpdateFridgeIngredientAmount(val name: String, val amountGramsOrMl: Double) : NutritionAction
     data class RemoveFridgeIngredient(val name: String) : NutritionAction
     data object ClearFridgeIngredients : NutritionAction
     data class LogFridgeRecipe(
         val recipe: FridgeRecipeSuggestion,
         val slot: MealSlot,
-        val portionMultiplier: Double = 1.0
+        val portionMultiplier: Double = 1.0,
+        val ingredientOverrides: Map<Int, Double> = emptyMap()
     ) : NutritionAction
     data class AddMissingRecipeItemsToShopping(val names: List<String>) : NutritionAction
 }
@@ -257,7 +264,7 @@ class NutritionViewModel @Inject constructor(
         _draftSelection,
         _prefillCustomBarcode,
         _selectedNutrientFocus,
-        configStore.fridgeIngredients
+        configStore.fridgePantryItems
     ) { sheet, draft, barcode, nutrientFocus, fridge ->
         UiOverlayBundle(sheet, draft, barcode, nutrientFocus, fridge)
     }
@@ -266,8 +273,9 @@ class NutritionViewModel @Inject constructor(
         dataFlow,
         extrasFlow,
         searchFlow,
-        sheetAndPrefillFlow
-    ) { data, extras, search, overlay ->
+        sheetAndPrefillFlow,
+        configStore.workoutLogs
+    ) { data, extras, search, overlay, workoutLogs ->
         val sheet = overlay.sheet
         val draft = overlay.draft
         val prefillBarcode = overlay.prefillBarcode
@@ -280,10 +288,16 @@ class NutritionViewModel @Inject constructor(
         val foods = data.foods
         val combos = data.combos
 
+        val workoutKcalForDate = workoutLogs
+            .filter { it.dateEpochDay == date.toEpochDay() }
+            .sumOf { it.estimatedKcalBurned }
+        val effectiveExtraKcal = extras.healthActivity.activeKcal +
+            if (extras.healthActivity.activeKcal == 0) workoutKcalForDate else 0
+
         val targets = NutritionCalculator.calculateDailyTargets(
             profile = profile,
             isRestDay = extras.isRestDay,
-            extraActiveKcal = extras.healthActivity.activeKcal
+            extraActiveKcal = effectiveExtraKcal
         )
         val totals = consumedLogs.fold(NutritionTotals()) { acc, item -> acc + item.nutrition }
         val pcts = NutritionCalculator.computeDailyPercentages(totals, targets)
@@ -308,7 +322,7 @@ class NutritionViewModel @Inject constructor(
             emptyList()
         }
         val fridgeRecipes = if (fridge.isNotEmpty()) {
-            FridgeRecipeEngine.suggestRecipes(
+            FridgeRecipeEngine.suggestRecipesFromPantry(
                 pantryItems = fridge,
                 allFoods = foods,
                 profile = profile,
@@ -403,6 +417,7 @@ class NutritionViewModel @Inject constructor(
             is NutritionAction.OpenNutrientFocus,
             NutritionAction.CloseNutrientFocus,
             is NutritionAction.AddFridgeIngredient,
+            is NutritionAction.UpdateFridgeIngredientAmount,
             is NutritionAction.RemoveFridgeIngredient,
             NutritionAction.ClearFridgeIngredients,
             is NutritionAction.LogFridgeRecipe,
@@ -763,7 +778,14 @@ class NutritionViewModel @Inject constructor(
                 _selectedNutrientFocus.value = null
             }
             is NutritionAction.AddFridgeIngredient -> {
-                configStore.addFridgeIngredient(action.name)
+                configStore.addFridgePantryItem(
+                    name = action.name,
+                    amountGramsOrMl = action.amountGramsOrMl,
+                    isLiquid = action.isLiquid
+                )
+            }
+            is NutritionAction.UpdateFridgeIngredientAmount -> {
+                configStore.updateFridgePantryItemAmount(action.name, action.amountGramsOrMl)
             }
             is NutritionAction.RemoveFridgeIngredient -> {
                 configStore.removeFridgeIngredient(action.name)
@@ -774,7 +796,13 @@ class NutritionViewModel @Inject constructor(
             is NutritionAction.LogFridgeRecipe -> viewModelScope.launch {
                 val curDate = _selectedDate.value
                 val mult = action.portionMultiplier.coerceIn(0.25, 4.0)
-                action.recipe.ingredients.forEach { ing ->
+                val currentTargets = uiState.value.targets
+                val recomputed = FridgeRecipeEngine.recomputeRecipeWithQuantities(
+                    recipe = action.recipe,
+                    overrideAmounts = action.ingredientOverrides,
+                    targets = currentTargets
+                )
+                recomputed.ingredients.forEach { ing ->
                     val scaledAmount = (ing.amountGramsOrMl * mult).coerceAtLeast(1.0)
                     val factor = (100.0 / ing.amountGramsOrMl.coerceAtLeast(1.0))
                     val nut = ing.nutrition
@@ -802,13 +830,15 @@ class NutritionViewModel @Inject constructor(
                         ),
                         source = FoodSource.CUSTOM
                     )
-                    val multSuffix = if (kotlin.math.abs(mult - 1.0) > 0.01) " (×${NumberFormatters.formatClean(mult)})" else ""
+                    val unitLabel = if (ing.isLiquid) "ml" else "g"
+                    val baseTitle = ing.labelFr.substringBefore(" (").trim()
+                    val fullLabel = "$baseTitle (${NumberFormatters.formatClean(scaledAmount)} $unitLabel)"
                     repository.logFoodIntake(
                         date = curDate,
                         mealSlot = action.slot,
                         food = food,
                         amountGramsOrMl = scaledAmount,
-                        quantityLabel = "${ing.labelFr}$multSuffix"
+                        quantityLabel = fullLabel
                     )
                 }
                 _events.send(NutritionEvent.ShowMessage("Recette « ${action.recipe.title} » ajoutée (${action.slot.labelFr}) !"))
@@ -836,7 +866,7 @@ class NutritionViewModel @Inject constructor(
         val draft: FoodDraftSelection?,
         val prefillBarcode: String?,
         val nutrientFocus: NutrientFocus?,
-        val fridgeItems: List<String>
+        val fridgeItems: List<FridgePantryItem>
     )
 
     private data class NutritionDataBundle(

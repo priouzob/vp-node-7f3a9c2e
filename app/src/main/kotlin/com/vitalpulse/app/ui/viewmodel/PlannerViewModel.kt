@@ -2,30 +2,15 @@ package com.vitalpulse.app.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.vitalpulse.app.data.local.SecureUpdaterConfigStore
 import com.vitalpulse.app.data.repository.VitalPulseRepository
-import com.vitalpulse.app.domain.calculator.NutritionCalculator
-import com.vitalpulse.app.domain.calculator.WorkoutPlannerEngine
-import com.vitalpulse.app.domain.model.DailyTargets
 import com.vitalpulse.app.domain.model.DailyTaskInstance
 import com.vitalpulse.app.domain.model.DayBlueprint
 import com.vitalpulse.app.domain.model.DayOverride
-import com.vitalpulse.app.domain.model.EquipmentMode
-import com.vitalpulse.app.domain.model.ExerciseDefinition
 import com.vitalpulse.app.domain.model.FoodItem
 import com.vitalpulse.app.domain.model.FoodLogEntry
-import com.vitalpulse.app.domain.model.GeneratedWorkoutPlan
-import com.vitalpulse.app.domain.model.GeneratedWorkoutSession
-import com.vitalpulse.app.domain.model.GoalCategory
-import com.vitalpulse.app.domain.model.GoalItem
-import com.vitalpulse.app.domain.model.GoalType
-import com.vitalpulse.app.domain.model.MuscleFocus
-import com.vitalpulse.app.domain.model.SportCoachConfig
-import com.vitalpulse.app.domain.model.SportIntent
 import com.vitalpulse.app.domain.model.TaskCategory
 import com.vitalpulse.app.domain.model.TaskTemplate
 import com.vitalpulse.app.domain.model.TaskType
-import com.vitalpulse.app.domain.model.UserProfile
 import com.vitalpulse.app.domain.model.WeekDaySummary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,7 +22,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -64,15 +48,7 @@ data class PlannerUiState(
     val templates: List<TaskTemplate> = emptyList(),
     val blueprints: List<DayBlueprint> = emptyList(),
     val foods: List<FoodItem> = emptyList(),
-    val sheetState: PlannerSheetState = PlannerSheetState.None,
-    val profile: UserProfile = UserProfile(),
-    val targets: DailyTargets = NutritionCalculator.calculateDailyTargets(UserProfile()),
-    val sportEquipment: EquipmentMode = EquipmentMode.BODYWEIGHT,
-    val sportIntent: SportIntent = SportIntent.AUTO_GUIDE,
-    val sportFocus: MuscleFocus = MuscleFocus.FULL_BODY,
-    val sportDaysPerWeek: Int = 3,
-    val sportDurationMinutes: Int = 35,
-    val workoutPlan: GeneratedWorkoutPlan? = null
+    val sheetState: PlannerSheetState = PlannerSheetState.None
 )
 
 sealed interface PlannerAction {
@@ -100,19 +76,6 @@ sealed interface PlannerAction {
     data class DeleteTemplate(val templateId: Long) : PlannerAction
     data class DeleteTask(val taskId: Long) : PlannerAction
     data class UpdateTask(val updated: DailyTaskInstance) : PlannerAction
-    data class UpdateSportConfig(
-        val equipment: EquipmentMode,
-        val intent: SportIntent,
-        val focus: MuscleFocus,
-        val daysPerWeek: Int,
-        val durationMinutes: Int
-    ) : PlannerAction
-    data object RegenerateSportPlan : PlannerAction
-    data class SwapSportExercise(val dayNumber: Int, val exerciseId: String) : PlannerAction
-    data class SendSessionToToday(val session: GeneratedWorkoutSession) : PlannerAction
-    data class ScheduleSportWeek(val plan: GeneratedWorkoutPlan) : PlannerAction
-    data class AddSingleExerciseToToday(val exercise: ExerciseDefinition) : PlannerAction
-    data class CreateSportGoal(val session: GeneratedWorkoutSession) : PlannerAction
 }
 
 sealed interface PlannerEvent {
@@ -122,14 +85,11 @@ sealed interface PlannerEvent {
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class PlannerViewModel @Inject constructor(
-    private val repository: VitalPulseRepository,
-    private val configStore: SecureUpdaterConfigStore
+    private val repository: VitalPulseRepository
 ) : ViewModel() {
 
     private val _selectedDate = MutableStateFlow(LocalDate.now())
     private val _sheetState = MutableStateFlow<PlannerSheetState>(PlannerSheetState.None)
-    private val _variationSeed = MutableStateFlow(0L)
-    private val _sessionOverrides = MutableStateFlow<Map<Int, GeneratedWorkoutSession>>(emptyMap())
     private val _events = Channel<PlannerEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
@@ -156,51 +116,13 @@ class PlannerViewModel @Inject constructor(
         }
     }
 
-    private val sportFlow = combine(
-        repository.observeProfile(),
-        configStore.sportCoachConfig,
-        _variationSeed,
-        _sessionOverrides
-    ) { profile, cfg, seed, overrides ->
-        val targets = NutritionCalculator.calculateDailyTargets(profile)
-        val rawPlan = WorkoutPlannerEngine.generateProgram(
-            profile = profile,
-            targets = targets,
-            equipment = cfg.equipment,
-            intent = cfg.intent,
-            focus = cfg.focus,
-            daysPerWeek = cfg.daysPerWeek,
-            durationMinutes = cfg.durationMinutes,
-            variationSeed = seed
-        )
-        val patchedPlan = if (overrides.isEmpty()) {
-            rawPlan
-        } else {
-            rawPlan.copy(
-                sessions = rawPlan.sessions.map { sess ->
-                    overrides[sess.dayNumber] ?: sess
-                }
-            )
-        }
-        SportBundle(
-            profile = profile,
-            targets = targets,
-            config = cfg,
-            plan = patchedPlan
-        )
-    }
-
-    private val overlayAndSportFlow = combine(_sheetState, sportFlow) { sheet, sport ->
-        sheet to sport
-    }
-
     val uiState: StateFlow<PlannerUiState> = combine(
         rangeFlow,
         repository.observeTemplates(),
         repository.observeBlueprints(),
         repository.observeAllFoods(),
-        overlayAndSportFlow
-    ) { bundle, templates, blueprints, foods, (sheet, sport) ->
+        _sheetState
+    ) { bundle, templates, blueprints, foods, sheet ->
         val overridesByDay = bundle.weekOverrides.associateBy { it.dateEpochDay }
         val summaries = (0L..6L).map { offset ->
             val d = bundle.weekStart.plusDays(offset)
@@ -225,15 +147,7 @@ class PlannerViewModel @Inject constructor(
             templates = templates,
             blueprints = blueprints,
             foods = foods,
-            sheetState = sheet,
-            profile = sport.profile,
-            targets = sport.targets,
-            sportEquipment = sport.config.equipment,
-            sportIntent = sport.config.intent,
-            sportFocus = sport.config.focus,
-            sportDaysPerWeek = sport.config.daysPerWeek,
-            sportDurationMinutes = sport.config.durationMinutes,
-            workoutPlan = sport.plan
+            sheetState = sheet
         )
     }.stateIn(
         scope = viewModelScope,
@@ -312,129 +226,8 @@ class PlannerViewModel @Inject constructor(
                 _sheetState.value = PlannerSheetState.None
                 _events.send(PlannerEvent.ShowMessage("Tâche mise à jour"))
             }
-            is PlannerAction.UpdateSportConfig -> {
-                configStore.saveSportCoachConfig(
-                    SportCoachConfig(
-                        equipment = action.equipment,
-                        intent = action.intent,
-                        focus = action.focus,
-                        daysPerWeek = action.daysPerWeek,
-                        durationMinutes = action.durationMinutes
-                    )
-                )
-                _sessionOverrides.value = emptyMap()
-            }
-            PlannerAction.RegenerateSportPlan -> {
-                _variationSeed.update { it + 1L }
-                _sessionOverrides.value = emptyMap()
-            }
-            is PlannerAction.SwapSportExercise -> {
-                val curPlan = uiState.value.workoutPlan ?: return
-                val targetSess = curPlan.sessions.firstOrNull { it.dayNumber == action.dayNumber } ?: return
-                val swapped = WorkoutPlannerEngine.swapSingleExercise(
-                    session = targetSess,
-                    targetExerciseId = action.exerciseId,
-                    equipment = uiState.value.sportEquipment,
-                    effectiveIntent = curPlan.effectiveIntent,
-                    profile = uiState.value.profile
-                )
-                _sessionOverrides.update { it + (action.dayNumber to swapped) }
-            }
-            is PlannerAction.SendSessionToToday -> viewModelScope.launch {
-                val today = LocalDate.now()
-                val epochDay = today.toEpochDay()
-                action.session.exercises.forEachIndexed { idx, item ->
-                    val ex = item.exercise
-                    val isMin = ex.defaultUnit == "min"
-                    val target = if (isMin) item.targetPerSet.toDouble() else (item.sets * item.targetPerSet).toDouble()
-                    val step = if (isMin) item.targetPerSet.toDouble() else item.targetPerSet.toDouble()
-                    repository.addCustomTaskInstance(
-                        DailyTaskInstance(
-                            dateEpochDay = epochDay,
-                            title = ex.name,
-                            notes = "${item.sets}×${item.targetPerSet} ${item.unit} · Repos ${item.restSeconds}s — ${ex.cueFr}",
-                            category = TaskCategory.SPORT,
-                            taskType = if (isMin) TaskType.CHECKBOX else TaskType.INCREMENTAL,
-                            targetValue = target,
-                            unit = item.unit,
-                            stepValue = step,
-                            quickPresets = if (isMin) emptyList() else listOf(step, step * 2),
-                            skipOnRestDays = true,
-                            sortOrder = 200 + idx
-                        )
-                    )
-                }
-                _events.send(PlannerEvent.ShowMessage("Séance « ${action.session.title} » envoyée à Aujourd'hui !"))
-            }
-            is PlannerAction.ScheduleSportWeek -> viewModelScope.launch {
-                action.plan.sessions.forEachIndexed { idx, session ->
-                    val summary = session.exercises.joinToString(" · ") {
-                        "${it.exercise.name} (${it.sets}×${it.targetPerSet}${it.unit})"
-                    }
-                    repository.saveTemplate(
-                        TaskTemplate(
-                            title = "${session.title} (~${session.estimatedMinutes} min)",
-                            notes = summary,
-                            category = TaskCategory.SPORT,
-                            taskType = TaskType.CHECKBOX,
-                            targetValue = 1.0,
-                            unit = "séance",
-                            daysOfWeekMask = session.weekMaskBit,
-                            skipOnRestDays = true,
-                            sortOrder = 150 + idx
-                        )
-                    )
-                }
-                repository.ensureTasksGeneratedForDate(_selectedDate.value)
-                repository.ensureTasksGeneratedForDate(LocalDate.now())
-                _events.send(PlannerEvent.ShowMessage("Programme ${action.plan.daysPerWeek} j/sem ajouté aux routines !"))
-            }
-            is PlannerAction.AddSingleExerciseToToday -> viewModelScope.launch {
-                val ex = action.exercise
-                val isMin = ex.defaultUnit == "min"
-                val setsDefault = if (isMin) 1 else 3
-                val target = ex.baseQuantity * setsDefault
-                repository.addCustomTaskInstance(
-                    DailyTaskInstance(
-                        dateEpochDay = LocalDate.now().toEpochDay(),
-                        title = ex.name,
-                        notes = ex.cueFr,
-                        category = TaskCategory.SPORT,
-                        taskType = if (isMin) TaskType.CHECKBOX else TaskType.INCREMENTAL,
-                        targetValue = target,
-                        unit = ex.defaultUnit,
-                        stepValue = ex.stepValue,
-                        quickPresets = if (isMin) emptyList() else listOf(ex.baseQuantity, ex.baseQuantity * 2),
-                        skipOnRestDays = true,
-                        sortOrder = 250
-                    )
-                )
-                _events.send(PlannerEvent.ShowMessage("« ${ex.name} » ajouté à Aujourd'hui"))
-            }
-            is PlannerAction.CreateSportGoal -> viewModelScope.launch {
-                repository.saveGoal(
-                    GoalItem(
-                        title = "Tenir : ${action.session.title}",
-                        description = "${action.session.exercises.size} exercices · ~${action.session.estimatedKcalBurned} kcal/séance",
-                        category = GoalCategory.SPORT,
-                        goalType = GoalType.NUMERIC_TARGET,
-                        currentValue = 0.0,
-                        targetValue = 12.0,
-                        unit = "séances",
-                        createdAtMillis = System.currentTimeMillis()
-                    )
-                )
-                _events.send(PlannerEvent.ShowMessage("Objectif Sport ajouté dans l'onglet Objectifs !"))
-            }
         }
     }
-
-    private data class SportBundle(
-        val profile: UserProfile,
-        val targets: DailyTargets,
-        val config: SportCoachConfig,
-        val plan: GeneratedWorkoutPlan
-    )
 
     private data class WeekBundle(
         val selectedDate: LocalDate,

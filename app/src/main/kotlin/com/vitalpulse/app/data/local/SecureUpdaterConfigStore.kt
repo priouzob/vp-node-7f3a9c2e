@@ -6,18 +6,22 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.vitalpulse.app.BuildConfig
 import com.vitalpulse.app.domain.model.EquipmentMode
+import com.vitalpulse.app.domain.model.FridgePantryItem
 import com.vitalpulse.app.domain.model.HealthDailyActivity
 import com.vitalpulse.app.domain.model.MuscleFocus
 import com.vitalpulse.app.domain.model.ReminderSettings
 import com.vitalpulse.app.domain.model.SportCoachConfig
 import com.vitalpulse.app.domain.model.SportIntent
 import com.vitalpulse.app.domain.model.UpdateConfig
+import com.vitalpulse.app.domain.model.WorkoutSessionLog
 import java.time.LocalDate
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,6 +30,7 @@ class SecureUpdaterConfigStore @Inject constructor(
     @ApplicationContext context: Context
 ) {
     private val prefs: SharedPreferences = createEncryptedPrefs(context)
+    private val storeJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private val _config = MutableStateFlow(readConfig())
     val config: StateFlow<UpdateConfig> = _config.asStateFlow()
@@ -39,11 +44,37 @@ class SecureUpdaterConfigStore @Inject constructor(
     private val _shoppingExclusions = MutableStateFlow(readShoppingExclusions())
     val shoppingExclusions: StateFlow<List<String>> = _shoppingExclusions.asStateFlow()
 
-    private val _fridgeIngredients = MutableStateFlow(readFridgeIngredients())
-    val fridgeIngredients: StateFlow<List<String>> = _fridgeIngredients.asStateFlow()
+    private val _fridgePantryItems = MutableStateFlow(readFridgePantryItems())
+    val fridgePantryItems: StateFlow<List<FridgePantryItem>> = _fridgePantryItems.asStateFlow()
 
     private val _sportCoachConfig = MutableStateFlow(readSportCoachConfig())
     val sportCoachConfig: StateFlow<SportCoachConfig> = _sportCoachConfig.asStateFlow()
+
+    private val _workoutLogs = MutableStateFlow(readWorkoutLogs())
+    val workoutLogs: StateFlow<List<WorkoutSessionLog>> = _workoutLogs.asStateFlow()
+
+    fun recordWorkoutLog(log: WorkoutSessionLog) {
+        val nextId = if (log.id > 0L) log.id else (_workoutLogs.value.maxOfOrNull { it.id } ?: 0L) + 1L
+        val updated = (listOf(log.copy(id = nextId)) + _workoutLogs.value)
+            .sortedByDescending { it.completedAtMillis }
+            .take(120)
+        saveWorkoutLogs(updated)
+    }
+
+    fun deleteWorkoutLog(id: Long) {
+        saveWorkoutLogs(_workoutLogs.value.filterNot { it.id == id })
+    }
+
+    private fun saveWorkoutLogs(logs: List<WorkoutSessionLog>) {
+        prefs.edit().putString(KEY_WORKOUT_LOGS_JSON, storeJson.encodeToString(logs)).apply()
+        _workoutLogs.value = logs
+    }
+
+    private fun readWorkoutLogs(): List<WorkoutSessionLog> {
+        val raw = prefs.getString(KEY_WORKOUT_LOGS_JSON, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching { storeJson.decodeFromString<List<WorkoutSessionLog>>(raw) }.getOrDefault(emptyList())
+    }
 
     fun saveSportCoachConfig(config: SportCoachConfig) {
         val safe = config.copy(
@@ -81,36 +112,81 @@ class SecureUpdaterConfigStore @Inject constructor(
         )
     }
 
-    fun addFridgeIngredient(name: String) {
+    fun addFridgePantryItem(name: String, amountGramsOrMl: Double? = null, isLiquid: Boolean = false) {
         val clean = name.trim()
         if (clean.isBlank()) return
-        val current = _fridgeIngredients.value.toMutableList()
-        if (current.none { it.equals(clean, ignoreCase = true) }) {
-            current.add(clean)
-            saveFridgeIngredients(current)
+        val amount = (amountGramsOrMl ?: guessDefaultFridgeAmount(clean)).coerceIn(5.0, 2000.0)
+        val current = _fridgePantryItems.value.toMutableList()
+        val idx = current.indexOfFirst { it.name.equals(clean, ignoreCase = true) }
+        if (idx >= 0) {
+            current[idx] = current[idx].copy(amountGramsOrMl = amount, isLiquid = isLiquid)
+        } else {
+            current.add(FridgePantryItem(name = clean, amountGramsOrMl = amount, isLiquid = isLiquid))
         }
+        saveFridgePantryItems(current)
+    }
+
+    fun updateFridgePantryItemAmount(name: String, amountGramsOrMl: Double) {
+        val clean = name.trim()
+        val safeAmt = amountGramsOrMl.coerceIn(5.0, 2000.0)
+        val updated = _fridgePantryItems.value.map { item ->
+            if (item.name.equals(clean, ignoreCase = true)) {
+                item.copy(amountGramsOrMl = safeAmt)
+            } else {
+                item
+            }
+        }
+        saveFridgePantryItems(updated)
     }
 
     fun removeFridgeIngredient(name: String) {
         val clean = name.trim()
-        val current = _fridgeIngredients.value.filterNot { it.equals(clean, ignoreCase = true) }
-        saveFridgeIngredients(current)
+        val current = _fridgePantryItems.value.filterNot { it.name.equals(clean, ignoreCase = true) }
+        saveFridgePantryItems(current)
     }
 
     fun clearFridgeIngredients() {
-        saveFridgeIngredients(emptyList())
+        saveFridgePantryItems(emptyList())
     }
 
-    private fun saveFridgeIngredients(items: List<String>) {
-        val normalized = items.map { it.trim() }.filter { it.isNotBlank() }.distinct()
-        prefs.edit().putString(KEY_FRIDGE_INGREDIENTS, normalized.joinToString("|")).apply()
-        _fridgeIngredients.value = normalized
+    private fun saveFridgePantryItems(items: List<FridgePantryItem>) {
+        val cleanList = items.map { it.copy(name = it.name.trim()) }
+            .filter { it.name.isNotBlank() }
+            .distinctBy { it.name.lowercase() }
+        prefs.edit()
+            .putString(KEY_FRIDGE_PANTRY_JSON, storeJson.encodeToString(cleanList))
+            .putString(KEY_FRIDGE_INGREDIENTS, cleanList.joinToString("|") { it.name })
+            .apply()
+        _fridgePantryItems.value = cleanList
     }
 
-    private fun readFridgeIngredients(): List<String> {
-        val raw = prefs.getString(KEY_FRIDGE_INGREDIENTS, "").orEmpty()
-        if (raw.isBlank()) return emptyList()
-        return raw.split("|").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    private fun readFridgePantryItems(): List<FridgePantryItem> {
+        val jsonRaw = prefs.getString(KEY_FRIDGE_PANTRY_JSON, null).orEmpty()
+        if (jsonRaw.isNotBlank()) {
+            val decoded = runCatching { storeJson.decodeFromString<List<FridgePantryItem>>(jsonRaw) }.getOrNull()
+            if (decoded != null) return decoded
+        }
+        val legacyRaw = prefs.getString(KEY_FRIDGE_INGREDIENTS, "").orEmpty()
+        if (legacyRaw.isBlank()) return emptyList()
+        return legacyRaw.split("|")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+            .map { FridgePantryItem(name = it, amountGramsOrMl = guessDefaultFridgeAmount(it)) }
+    }
+
+    private fun guessDefaultFridgeAmount(name: String): Double {
+        val low = name.lowercase()
+        return when {
+            low.contains("mayo") || low.contains("ketchup") || low.contains("moutarde") ||
+                low.contains("beurre") || low.contains("huile") || low.contains("pesto") ||
+                low.contains("vinaigrette") -> 15.0
+            low.contains("emmental") || low.contains("fromage") || low.contains("feta") ||
+                low.contains("amande") || low.contains("chocolat") -> 30.0
+            low.contains("compote") || low.contains("yaourt") || low.contains("skyr") -> 100.0
+            low.contains("lait") || low.contains("boisson") || low.contains("jus") -> 200.0
+            else -> 120.0
+        }
     }
 
     fun toggleShoppingExclusion(term: String) {
@@ -348,10 +424,12 @@ class SecureUpdaterConfigStore @Inject constructor(
         private const val KEY_HEALTH_PERMS_GRANTED = "health_perms_granted"
         private const val KEY_SHOPPING_EXCLUSIONS = "shopping_exclusions"
         private const val KEY_FRIDGE_INGREDIENTS = "fridge_ingredients"
+        private const val KEY_FRIDGE_PANTRY_JSON = "fridge_pantry_json"
         private const val KEY_SPORT_EQUIPMENT = "sport_equipment"
         private const val KEY_SPORT_INTENT = "sport_intent"
         private const val KEY_SPORT_FOCUS = "sport_focus"
         private const val KEY_SPORT_DAYS = "sport_days"
         private const val KEY_SPORT_DURATION = "sport_duration"
+        private const val KEY_WORKOUT_LOGS_JSON = "workout_logs_json"
     }
 }

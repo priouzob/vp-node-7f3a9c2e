@@ -5,6 +5,7 @@ import com.vitalpulse.app.domain.model.EquipmentMode
 import com.vitalpulse.app.domain.model.ExerciseMuscleGroup
 import com.vitalpulse.app.domain.model.FoodCategory
 import com.vitalpulse.app.domain.model.FoodItem
+import com.vitalpulse.app.domain.model.FridgePantryItem
 import com.vitalpulse.app.domain.model.MuscleFocus
 import com.vitalpulse.app.domain.model.NutritionGoalType
 import com.vitalpulse.app.domain.model.NutritionPer100
@@ -202,8 +203,60 @@ class FridgeAndSportEngineTest {
 
     @Test
     fun `catalog has broad real exercises across equipment and muscle groups`() {
-        assertTrue(ExerciseCatalog.exercises.size >= 60)
+        assertTrue(ExerciseCatalog.exercises.size >= 80)
         val gym = WorkoutPlannerEngine.filterExercisesForCatalog("presse", EquipmentMode.GYM_MACHINES, ExerciseMuscleGroup.JAMBES_FESSIERS)
         assertTrue(gym.any { it.name.contains("Presse", ignoreCase = true) })
+    }
+
+    @Test
+    fun `fridge engine uses realistic condiment portions and supports live grammes editing`() {
+        val targets = NutritionCalculator.calculateDailyTargets(defaultProfile)
+        val lightMayo = FoodItem(
+            id = 21L,
+            externalKey = "vp_mayo_allegee_amora",
+            name = "Mayonnaise allégée -60% MG",
+            brand = "Amora",
+            category = FoodCategory.LIPIDE_OLEAGINEUX,
+            defaultServingName = "1 c. à soupe (15 g)",
+            defaultServingAmount = 15.0,
+            per100 = NutritionPer100(kcal = 256.0, proteinG = 0.8, carbsG = 7.5, fatsG = 25.0)
+        )
+        val compote = FoodItem(
+            id = 22L,
+            externalKey = "vp_compote_andros_pomme_ssa",
+            name = "Compote Pomme Sans Sucres Ajoutés",
+            brand = "Andros",
+            category = FoodCategory.FRUIT_LEGUME,
+            defaultServingName = "1 pot (100 g)",
+            defaultServingAmount = 100.0,
+            per100 = NutritionPer100(kcal = 52.0, proteinG = 0.3, carbsG = 11.5, fatsG = 0.1, vitaminCMg = 4.0)
+        )
+
+        val list = FridgeRecipeEngine.suggestRecipesFromPantry(
+            pantryItems = listOf(
+                FridgePantryItem("Mayonnaise allégée -60% MG", 15.0),
+                FridgePantryItem("Compote Pomme Sans Sucres Ajoutés", 100.0)
+            ),
+            allFoods = listOf(lightMayo, compote),
+            profile = defaultProfile,
+            targets = targets
+        )
+
+        val mayoWrap = list.firstOrNull { it.id == "wrap_poulet_mayo_allegee" }
+        assertTrue("Expected wrap_poulet_mayo_allegee curated recipe", mayoWrap != null)
+        requireNotNull(mayoWrap)
+        val mayoIngIdx = mayoWrap.ingredients.indexOfFirst { it.labelFr.contains("Mayonnaise", ignoreCase = true) }
+        assertTrue(mayoIngIdx >= 0)
+        assertEquals(15.0, mayoWrap.ingredients[mayoIngIdx].amountGramsOrMl, 0.01)
+
+        // Increase mayo amount to 45g and verify exact live recomputation
+        val scaled = FridgeRecipeEngine.recomputeRecipeWithQuantities(
+            recipe = mayoWrap,
+            overrideAmounts = mapOf(mayoIngIdx to 45.0),
+            targets = targets
+        )
+        assertEquals(45.0, scaled.ingredients[mayoIngIdx].amountGramsOrMl, 0.01)
+        assertTrue(scaled.totals.kcal > mayoWrap.totals.kcal + 60.0)
+        assertTrue(scaled.totals.fatsG > mayoWrap.totals.fatsG + 6.0)
     }
 }

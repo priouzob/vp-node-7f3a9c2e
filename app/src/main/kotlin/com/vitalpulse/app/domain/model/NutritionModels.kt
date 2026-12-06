@@ -203,3 +203,10 @@ enum class NutrientFocus(
     VITAMIN_C("Vitamine C", "mg", "Immunité, tonus & absorption du fer"),
     POTASSIUM("Potassium", "mg", "Équilibre électrolytique & récupération")
 }
+
+@Serializable
+data class FridgePantryItem(
+    val name: String,
+    val amountGramsOrMl: Double,
+    val isLiquid: Boolean = false
+)

@@ -102,6 +102,30 @@ object ExerciseCatalog {
         ex("mob_thoracic", "Rotations thoraciques & ouverture dos", ExerciseMuscleGroup.MOBILITE, EquipmentMode.BODYWEIGHT, false, 2.5, "À quatre pattes, ouvrez le bras vers le plafond", "reps", 12.0, 2.0),
         ex("mob_cat_cow", "Mobilité colonne (Chat-Vache)", ExerciseMuscleGroup.MOBILITE, EquipmentMode.BODYWEIGHT, false, 2.3, "Synchronisez inspiration/extension et expiration/flexion", "reps", 12.0, 4.0),
         ex("mob_pec_wall", "Ouverture pectoraux & épaules", ExerciseMuscleGroup.MOBILITE, EquipmentMode.BODYWEIGHT, false, 2.3, "Avant-bras contre un encadrement de porte", "sec", 45.0, 15.0),
-        ex("mob_hamstring", "Étirement ischios & mollets", ExerciseMuscleGroup.MOBILITE, EquipmentMode.BODYWEIGHT, false, 2.5, "Dos droit en penchant le buste vers la jambe tendue", "sec", 60.0, 15.0)
+        ex("mob_hamstring", "Étirement ischios & mollets", ExerciseMuscleGroup.MOBILITE, EquipmentMode.BODYWEIGHT, false, 2.5, "Dos droit en penchant le buste vers la jambe tendue", "sec", 60.0, 15.0),
+
+        // --- VARIANTES AVANCEES, GAINAGE & HIIT ---
+        ex("bw_archer_pushups", "Pompes asymétriques (Archer)", ExerciseMuscleGroup.PECTORAUX, EquipmentMode.BODYWEIGHT, true, 6.8, "Un bras tendu sur le côté, chargez un côté à la fois", "reps", 8.0, 2.0),
+        ex("bw_australian_chin", "Tractions australiennes prise supination", ExerciseMuscleGroup.DOS, EquipmentMode.BODYWEIGHT, true, 5.8, "Tirez le sternum sous la barre, biceps engagés", "reps", 12.0, 3.0),
+        ex("bw_superman", "Superman lombaires & chaîne postérieure", ExerciseMuscleGroup.DOS, EquipmentMode.BODYWEIGHT, false, 3.5, "Décollez buste et cuisses en gardant la nuque neutre", "reps", 15.0, 3.0),
+        ex("bw_step_ups", "Montées sur banc / marche (Step-Ups)", ExerciseMuscleGroup.JAMBES_FESSIERS, EquipmentMode.BODYWEIGHT, true, 6.0, "Poussez dans le talon du pied surélevé sans élan arrière", "reps", 12.0, 2.0),
+        ex("bw_single_glute_bridge", "Pont fessier unilatéral au sol", ExerciseMuscleGroup.JAMBES_FESSIERS, EquipmentMode.BODYWEIGHT, false, 4.8, "Gardez le bassin parallèle sans vriller", "reps", 12.0, 2.0),
+        ex("bw_wall_sit", "Chaise contre le mur (isométrie quadriceps)", ExerciseMuscleGroup.JAMBES_FESSIERS, EquipmentMode.BODYWEIGHT, false, 4.8, "Cuisses parallèles au sol, dos plaqué au mur", "sec", 45.0, 15.0),
+        ex("bw_bicycle_crunch", "Crunch bicyclette (obliques)", ExerciseMuscleGroup.ABDOS_GAINAGE, EquipmentMode.BODYWEIGHT, false, 4.5, "Rotation lente des épaules vers le genou opposé", "reps", 20.0, 4.0),
+        ex("bw_leg_raises", "Relevés de jambes allongé ou suspendu", ExerciseMuscleGroup.ABDOS_GAINAGE, EquipmentMode.BODYWEIGHT, false, 5.2, "Bas du dos collé au sol ou bassin contrôlé à la descente", "reps", 12.0, 2.0),
+        ex("bw_bear_crawl", "Gainage actif & marche de l'ours", ExerciseMuscleGroup.ABDOS_GAINAGE, EquipmentMode.BODYWEIGHT, true, 7.0, "Genoux à 2 cm du sol, dos plat, pas coordonnés", "sec", 30.0, 10.0),
+        ex("db_arnold_press", "Développé Arnold haltères", ExerciseMuscleGroup.EPAULES, EquipmentMode.HOME_DUMBBELLS, true, 5.8, "Rotation fluide des poignets durant la poussée verticale", "reps", 10.0, 2.0),
+        ex("db_concentration_curl", "Curl concentré assis haltère", ExerciseMuscleGroup.BRAS, EquipmentMode.HOME_DUMBBELLS, false, 4.0, "Coude calé contre l'intérieur de la cuisse, zéro élan", "reps", 12.0, 2.0),
+        ex("db_skullcrusher", "Barre / Haltères au front (Triceps)", ExerciseMuscleGroup.BRAS, EquipmentMode.HOME_DUMBBELLS, false, 4.4, "Coudes fixes pointés au plafond, descendez côté tempes", "reps", 12.0, 2.0),
+        ex("db_swing", "Swing explosif à un haltère (Hanches/Cardio)", ExerciseMuscleGroup.JAMBES_FESSIERS, EquipmentMode.HOME_DUMBBELLS, true, 8.2, "Impulsion des hanches, bras simplement tendeurs", "reps", 15.0, 3.0),
+        ex("db_farmer_walk", "Marche du fermier avec haltères lourds", ExerciseMuscleGroup.DOS, EquipmentMode.HOME_DUMBBELLS, true, 6.0, "Épaules basses et tirées en arrière, tronc gainé", "sec", 40.0, 10.0),
+        ex("db_calf_single", "Mollets debout lesté haltère (1 jambe)", ExerciseMuscleGroup.JAMBES_FESSIERS, EquipmentMode.HOME_DUMBBELLS, false, 4.0, "Marque 1 s d'arrêt en bas pour couper l'effet rebond", "reps", 14.0, 2.0),
+        ex("gym_incline_bar", "Développé incliné barre / Smith", ExerciseMuscleGroup.PECTORAUX, EquipmentMode.GYM_MACHINES, true, 6.4, "Banc à 30°, descendez vers le haut des pectoraux", "reps", 8.0, 2.0),
+        ex("gym_deadlift_bar", "Soulevé de terre classique barre", ExerciseMuscleGroup.DOS, EquipmentMode.GYM_MACHINES, true, 7.8, "Barre collée aux tibias, verrouillage par extension de hanches", "reps", 6.0, 2.0),
+        ex("gym_face_pull", "Face Pull poulie haute (corde)", ExerciseMuscleGroup.EPAULES, EquipmentMode.GYM_MACHINES, false, 4.5, "Tirez les mains vers les oreilles, coudes hauts pour la posture", "reps", 15.0, 3.0),
+        ex("gym_ez_curl", "Curl barre EZ pupitre (Larry Scott)", ExerciseMuscleGroup.BRAS, EquipmentMode.GYM_MACHINES, false, 4.4, "Descente lente sur 3 s sans décoller les aisselles", "reps", 10.0, 2.0),
+        ex("gym_ab_wheel", "Roue abdominale (Ab Wheel) ou relevés de genoux chaise romaine", ExerciseMuscleGroup.ABDOS_GAINAGE, EquipmentMode.GYM_MACHINES, false, 5.5, "Bassins rétrovertis, arrêtez avant que le bas du dos ne creuse", "reps", 10.0, 2.0),
+        ex("gym_stairmaster", "Escalier mécanique (StairMaster)", ExerciseMuscleGroup.CARDIO, EquipmentMode.GYM_MACHINES, true, 8.8, "Poussée franche sur les talons sans s'écraser sur les rampes", "min", 15.0, 5.0),
+        ex("mob_ankle_wall", "Mobilité cheville & flexion genou", ExerciseMuscleGroup.MOBILITE, EquipmentMode.BODYWEIGHT, false, 2.2, "Amenez le genou vers le mur en gardant le talon posé", "reps", 12.0, 2.0)
     )
 }

@@ -26,12 +26,17 @@ object SchedulePlannerEngine {
         val isoDayOfWeek = date.dayOfWeek.value
         val isRestDay = dayOverride?.isRestDay == true
         val existingTemplateIds = existingForDate.mapNotNull { it.templateId }.toSet()
+        val existingSignatures = existingForDate
+            .map { taskSignature(it.title, it.category, it.taskType, it.scheduledTime) }
+            .toSet()
 
         return templates
             .asSequence()
             .filter { it.isActive }
             .filter { it.daysOfWeekMask != 0 && WeekMask.includes(it.daysOfWeekMask, isoDayOfWeek) }
             .filter { it.id !in existingTemplateIds }
+            .filter { taskSignature(it.title, it.category, it.taskType, it.scheduledTime) !in existingSignatures }
+            .distinctBy { taskSignature(it.title, it.category, it.taskType, it.scheduledTime) }
             .mapIndexed { idx, tpl ->
                 val skipped = isRestDay && tpl.skipOnRestDays
                 DailyTaskInstance(
@@ -187,4 +192,71 @@ object SchedulePlannerEngine {
             messageFr = "${consecutiveDone.size} séances réussies ! Passer à $formattedNext ?"
         )
     }
+
+    fun findDuplicateTemplateIdsToRemove(templates: List<TaskTemplate>): Map<Long, Long> {
+        val dupToKeep = mutableMapOf<Long, Long>()
+        templates
+            .groupBy {
+                Triple(
+                    taskSignature(it.title, it.category, it.taskType, it.scheduledTime),
+                    it.daysOfWeekMask,
+                    it.targetValue.roundToInt()
+                )
+            }
+            .values
+            .filter { it.size > 1 }
+            .forEach { group ->
+                val sorted = group.sortedWith(
+                    compareByDescending<TaskTemplate> { it.isActive }.thenBy { it.id }
+                )
+                val keep = sorted.first()
+                sorted.drop(1).forEach { dup ->
+                    if (dup.id > 0L) dupToKeep[dup.id] = keep.id
+                }
+            }
+        return dupToKeep
+    }
+
+    fun findDuplicateTaskIdsToRemove(tasks: List<DailyTaskInstance>): List<Long> {
+        val toRemove = linkedSetOf<Long>()
+        tasks.groupBy { it.dateEpochDay }.values.forEach { dayTasks ->
+            val progressOrder = compareByDescending<DailyTaskInstance> { it.isCompleted }
+                .thenByDescending { it.currentValue }
+                .thenByDescending { it.linkedFoodEntryId != null }
+                .thenByDescending { it.templateId != null }
+                .thenBy { it.id }
+
+            // 1. Exact duplicate templateId on the same date
+            dayTasks.filter { it.templateId != null }
+                .groupBy { it.templateId }
+                .values
+                .filter { it.size > 1 }
+                .forEach { group ->
+                    group.sortedWith(progressOrder).drop(1).forEach { toRemove += it.id }
+                }
+
+            // 2. Identical seeded/routine signature on the same date (e.g. stale templateId after backup restore)
+            dayTasks.filter { it.id !in toRemove && (it.templateId != null || it.scheduledTime != null || it.notes.isNotBlank()) }
+                .groupBy {
+                    Triple(
+                        taskSignature(it.title, it.category, it.taskType, it.scheduledTime),
+                        it.targetValue.roundToInt(),
+                        FoodSearchMatcher.normalize(it.notes)
+                    )
+                }
+                .values
+                .filter { it.size > 1 }
+                .forEach { group ->
+                    group.sortedWith(progressOrder).drop(1).forEach { toRemove += it.id }
+                }
+        }
+        return toRemove.filter { it > 0L }
+    }
+
+    private fun taskSignature(
+        title: String,
+        category: TaskCategory,
+        taskType: TaskType,
+        scheduledTime: String?
+    ): String = "${FoodSearchMatcher.normalize(title)}|${category.name}|${taskType.name}|${scheduledTime.orEmpty().trim()}"
 }

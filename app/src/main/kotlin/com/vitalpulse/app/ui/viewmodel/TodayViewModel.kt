@@ -201,22 +201,34 @@ class TodayViewModel @Inject constructor(
         MetaBundle(filter, sheet, dismissed, timer, updateState)
     }
 
+    private val activityAndMetaFlow = combine(
+        metaFlow,
+        configStore.healthActivity,
+        configStore.workoutLogs
+    ) { meta, health, workoutLogs ->
+        Triple(meta, health, workoutLogs)
+    }
+
     val uiState: StateFlow<TodayUiState> = combine(
         dayDataFlow,
         repository.observeProfile(),
         repository.observeAllFoods(),
-        metaFlow,
-        configStore.healthActivity
-    ) { day, profile, foods, meta, health ->
+        activityAndMetaFlow
+    ) { day, profile, foods, (meta, health, workoutLogs) ->
         val filter = meta.filter
         val sheet = meta.sheet
         val updateState = meta.updateState
 
         val isRestDay = day.override?.isRestDay == true
+        val workoutKcalForDate = workoutLogs
+            .filter { it.dateEpochDay == day.date.toEpochDay() }
+            .sumOf { it.estimatedKcalBurned }
+        val effectiveExtraKcal = health.activeKcal + if (health.activeKcal == 0) workoutKcalForDate else 0
+
         val targets = NutritionCalculator.calculateDailyTargets(
             profile = profile,
             isRestDay = isRestDay,
-            extraActiveKcal = health.activeKcal
+            extraActiveKcal = effectiveExtraKcal
         )
         val consumedLogs = day.logs.filter { !it.isPlanned }
         val totals = consumedLogs.fold(NutritionTotals()) { acc, item -> acc + item.nutrition }

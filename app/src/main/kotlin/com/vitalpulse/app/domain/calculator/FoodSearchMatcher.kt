@@ -111,7 +111,11 @@ object FoodSearchMatcher {
         // Fallback cleanly across all categories if user typed a food belonging to another category
         val effective = categoryMatches.ifEmpty { scored }
         val sorted = effective
-            .sortedWith(compareByDescending<Pair<Int, FoodItem>> { it.first }.thenBy { it.second.name })
+            .sortedWith(
+                compareByDescending<Pair<Int, FoodItem>> { it.first }
+                    .thenBy { it.second.name.length }
+                    .thenBy { it.second.name }
+            )
             .map { it.second }
         return if (maxResults > 0 && sorted.size > maxResults) sorted.take(maxResults) else sorted
     }
@@ -152,6 +156,8 @@ object FoodSearchMatcher {
         if (normBrand.contains(normQuery)) score += 40
         if (selectedCategory != null && food.category == selectedCategory) score += 25
         if (food.isFavorite) score += 12
+        if (food.externalKey?.startsWith("vp_") == true) score += 18
+        if (normName.length <= 42) score += 8
         return score
     }
 }

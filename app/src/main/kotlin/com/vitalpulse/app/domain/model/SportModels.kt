@@ -98,3 +98,26 @@ data class GeneratedWorkoutPlan(
     val daysPerWeek: Int,
     val sessions: List<GeneratedWorkoutSession>
 )
+
+@Serializable
+data class CompletedExerciseLog(
+    val exerciseId: String,
+    val name: String,
+    val completedSets: Int,
+    val repsPerSet: Int,
+    val loadKg: Double = 0.0,
+    val unit: String = "reps"
+)
+
+@Serializable
+data class WorkoutSessionLog(
+    val id: Long = 0L,
+    val dateEpochDay: Long,
+    val completedAtMillis: Long,
+    val sessionTitle: String,
+    val equipment: EquipmentMode,
+    val durationMinutes: Int,
+    val estimatedKcalBurned: Int,
+    val totalSetsCompleted: Int,
+    val exerciseLogs: List<CompletedExerciseLog> = emptyList()
+)
