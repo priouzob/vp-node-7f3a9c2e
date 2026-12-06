@@ -14,6 +14,20 @@ object FoodSearchMatcher {
     private val separatorsRegex = Regex("[-_'.,/()&]+")
     private val whitespaceRegex = Regex("\\s+")
 
+    private data class IndexedFood(
+        val food: FoodItem,
+        val normName: String,
+        val normBrand: String,
+        val normCat: String,
+        val normBarcode: String,
+        val haystack: String
+    )
+
+    private val indexLock = Any()
+    private var cachedSourceList: List<FoodItem>? = null
+    private var cachedSourceSize: Int = -1
+    private var cachedIndex: List<IndexedFood> = emptyList()
+
     private val synonyms: Map<String, List<String>> = mapOf(
         "croque" to listOf("croque", "panini", "sandwich"),
         "sandwich" to listOf("sandwich", "croque", "wrap", "panini", "bagel", "tacos", "burger"),
@@ -40,21 +54,52 @@ object FoodSearchMatcher {
             .trim()
     }
 
+    private fun getOrBuildIndex(foods: List<FoodItem>): List<IndexedFood> {
+        synchronized(indexLock) {
+            if (cachedSourceList === foods && cachedSourceSize == foods.size) {
+                return cachedIndex
+            }
+        }
+        val built = foods.map { food ->
+            val normName = normalize(food.name)
+            val normBrand = normalize(food.brand)
+            val normCat = normalize(food.category.labelFr)
+            val normBarcode = food.barcode?.trim().orEmpty()
+            IndexedFood(
+                food = food,
+                normName = normName,
+                normBrand = normBrand,
+                normCat = normCat,
+                normBarcode = normBarcode,
+                haystack = "$normName $normBrand $normCat $normBarcode"
+            )
+        }
+        synchronized(indexLock) {
+            cachedSourceList = foods
+            cachedSourceSize = foods.size
+            cachedIndex = built
+        }
+        return built
+    }
+
     fun filterAndRank(
         foods: List<FoodItem>,
         query: String,
-        selectedCategory: FoodCategory? = null
+        selectedCategory: FoodCategory? = null,
+        maxResults: Int = 250
     ): List<FoodItem> {
         val normQuery = normalize(query)
         val tokens = normQuery.split(' ').filter { it.isNotBlank() }
 
         if (tokens.isEmpty()) {
-            return if (selectedCategory == null) foods else foods.filter { it.category == selectedCategory }
+            val base = if (selectedCategory == null) foods else foods.filter { it.category == selectedCategory }
+            return if (maxResults > 0 && base.size > maxResults) base.take(maxResults) else base
         }
 
-        val scored = foods.mapNotNull { food ->
-            val score = scoreFood(food, normQuery, tokens, selectedCategory)
-            if (score > 0) score to food else null
+        val indexed = getOrBuildIndex(foods)
+        val scored = indexed.mapNotNull { entry ->
+            val score = scoreIndexedFood(entry, normQuery, tokens, selectedCategory)
+            if (score > 0) score to entry.food else null
         }
 
         val categoryMatches = if (selectedCategory != null) {
@@ -65,22 +110,23 @@ object FoodSearchMatcher {
 
         // Fallback cleanly across all categories if user typed a food belonging to another category
         val effective = categoryMatches.ifEmpty { scored }
-        return effective
+        val sorted = effective
             .sortedWith(compareByDescending<Pair<Int, FoodItem>> { it.first }.thenBy { it.second.name })
             .map { it.second }
+        return if (maxResults > 0 && sorted.size > maxResults) sorted.take(maxResults) else sorted
     }
 
-    private fun scoreFood(
-        food: FoodItem,
+    private fun scoreIndexedFood(
+        entry: IndexedFood,
         normQuery: String,
         tokens: List<String>,
         selectedCategory: FoodCategory?
     ): Int {
-        val normName = normalize(food.name)
-        val normBrand = normalize(food.brand)
-        val normCat = normalize(food.category.labelFr)
-        val normBarcode = food.barcode?.trim().orEmpty()
-        val haystack = "$normName $normBrand $normCat $normBarcode"
+        val food = entry.food
+        val normName = entry.normName
+        val normBrand = entry.normBrand
+        val normBarcode = entry.normBarcode
+        val haystack = entry.haystack
 
         val allTokensMatch = tokens.all { token ->
             if (haystack.contains(token)) {

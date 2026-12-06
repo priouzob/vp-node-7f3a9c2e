@@ -94,8 +94,9 @@ class CuratedDataSeeder @Inject constructor(
         val dtos = runCatching { json.decodeFromString<List<SeedFoodDto>>(raw) }.getOrDefault(emptyList())
         if (dtos.isEmpty()) return
 
-        val existingKeys = foodDao.getAllFoodsOnce().mapNotNull { it.externalKey }.toSet()
+        val existingKeys = foodDao.getAllFoodsOnce().mapNotNull { it.externalKey }.toHashSet()
         val missingEntities = dtos
+            .asSequence()
             .filter { it.externalKey !in existingKeys }
             .map { dto ->
                 FoodItem(
@@ -113,16 +114,25 @@ class CuratedDataSeeder @Inject constructor(
                     source = FoodSource.CURATED
                 ).toEntity()
             }
+            .toList()
         if (missingEntities.isNotEmpty()) {
-            foodDao.insertFoodsIgnore(missingEntities)
+            missingEntities.chunked(500).forEach { chunk ->
+                foodDao.insertFoodsIgnore(chunk)
+            }
         }
     }
 
     suspend fun upsertRemoteFoodCatalog(rawJson: String): Int = withContext(Dispatchers.IO) {
         val dtos = json.decodeFromString<List<SeedFoodDto>>(rawJson)
+        if (dtos.isEmpty()) return@withContext 0
+        val existingByKey = foodDao.getAllFoodsOnce()
+            .mapNotNull { entity -> entity.externalKey?.let { it to entity } }
+            .toMap()
+
+        val toInsert = ArrayList<com.vitalpulse.app.data.local.entity.FoodItemEntity>()
         var syncedCount = 0
         for (dto in dtos) {
-            val existing = foodDao.getFoodByExternalKey(dto.externalKey)
+            val existing = existingByKey[dto.externalKey]
             val entity = FoodItem(
                 id = existing?.id ?: 0L,
                 externalKey = dto.externalKey,
@@ -138,8 +148,18 @@ class CuratedDataSeeder @Inject constructor(
                 isFavorite = existing?.isFavorite ?: (dto.externalKey in DEFAULT_FAVORITE_KEYS),
                 source = FoodSource.CURATED
             ).toEntity()
-            foodDao.upsertFood(entity)
-            syncedCount++
+            if (existing == null) {
+                toInsert.add(entity)
+                syncedCount++
+            } else if (existing != entity) {
+                foodDao.updateFood(entity)
+                syncedCount++
+            }
+        }
+        if (toInsert.isNotEmpty()) {
+            toInsert.chunked(500).forEach { chunk ->
+                foodDao.insertFoodsIgnore(chunk)
+            }
         }
         syncedCount
     }

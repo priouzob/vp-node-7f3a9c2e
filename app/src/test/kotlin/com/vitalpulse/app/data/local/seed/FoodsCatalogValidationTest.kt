@@ -20,7 +20,7 @@ class FoodsCatalogValidationTest {
         val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
         val items = json.decodeFromString<List<SeedFoodDto>>(file.readText())
 
-        assertTrue("Catalog must contain at least 350 curated items", items.size >= 350)
+        assertTrue("Catalog must contain at least 10 000 curated items", items.size >= 10_000)
         val uniqueKeys = items.map { it.externalKey }.toSet()
         assertEquals("Duplicate externalKey in foods_catalog.json", items.size, uniqueKeys.size)
 

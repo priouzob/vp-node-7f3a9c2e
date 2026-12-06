@@ -202,14 +202,21 @@ class GitHubUpdaterClient @Inject constructor(
         patToken: String
     ): Result<String> = withContext(ioDispatcher) {
         runCatching {
-            val url = "https://api.github.com/repos/${owner.trim()}/${repo.trim()}/contents/catalog/foods_catalog.json"
+            val cleanOwner = owner.trim()
+            val cleanRepo = repo.trim()
+            val useRawPublic = patToken.isBlank()
+            val url = if (useRawPublic) {
+                "https://raw.githubusercontent.com/$cleanOwner/$cleanRepo/main/catalog/foods_catalog.json"
+            } else {
+                "https://api.github.com/repos/$cleanOwner/$cleanRepo/contents/catalog/foods_catalog.json"
+            }
             val req = Request.Builder()
                 .url(url)
-                .header("Accept", "application/vnd.github.raw+json")
-                .header("X-GitHub-Api-Version", "2022-11-28")
                 .header("User-Agent", "VitalPulse-Updater")
                 .apply {
-                    if (patToken.isNotBlank()) {
+                    if (!useRawPublic) {
+                        header("Accept", "application/vnd.github.raw+json")
+                        header("X-GitHub-Api-Version", "2022-11-28")
                         header("Authorization", "Bearer ${patToken.trim()}")
                     }
                 }

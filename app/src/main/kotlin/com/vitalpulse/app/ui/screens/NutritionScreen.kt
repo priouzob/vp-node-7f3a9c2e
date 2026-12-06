@@ -834,7 +834,7 @@ private fun FoodPickerAndPortionSheet(
                     OutlinedTextField(
                         value = state.searchQuery,
                         onValueChange = { onAction(NutritionAction.SetSearchQuery(it)) },
-                        label = { Text("Nom ou marque (ex : Croque Monsieur Herta, Lait)") },
+                        label = { Text("Produit, marque ou magasin (Lidl, Carrefour, Aldi…)") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -901,6 +901,16 @@ private fun FoodPickerAndPortionSheet(
                         }
                     }
 
+                    val filteredLocal = remember(state.allFoods, state.searchQuery, state.selectedCategory) {
+                        state.filteredLocalFoods
+                    }
+
+                    Text(
+                        text = "${state.allFoods.size} produits enregistrés (${filteredLocal.size} affichés)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -925,7 +935,7 @@ private fun FoodPickerAndPortionSheet(
                             }
                         }
 
-                        items(state.filteredLocalFoods, key = { "loc_${it.id}" }) { food ->
+                        items(filteredLocal, key = { "loc_${it.id}" }) { food ->
                             FoodResultRow(
                                 food = food,
                                 onSelect = { onAction(NutritionAction.SelectFoodForDraft(food, defaultSlot)) },
