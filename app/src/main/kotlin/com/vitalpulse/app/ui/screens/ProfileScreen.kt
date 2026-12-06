@@ -93,6 +93,9 @@ import com.vitalpulse.app.ui.theme.WaterCyan
 import com.vitalpulse.app.ui.viewmodel.ProfileAction
 import com.vitalpulse.app.ui.viewmodel.ProfileEvent
 import com.vitalpulse.app.ui.viewmodel.ProfileUiState
+import java.io.ByteArrayInputStream
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import com.vitalpulse.app.ui.viewmodel.ProfileViewModel
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -683,6 +686,8 @@ private fun GitHubUpdaterTab(
     onAction: (ProfileAction) -> Unit
 ) {
     val cfg = state.updateConfig
+    val context = LocalContext.current
+    val isDebugSignedInstall = remember(context) { isInstalledWithDebugCert(context) }
     var owner by remember(cfg.repoOwner) { mutableStateOf(cfg.repoOwner) }
     var repo by remember(cfg.repoName) { mutableStateOf(cfg.repoName) }
     var isPrivate by remember(cfg.isPrivateRepo) { mutableStateOf(cfg.isPrivateRepo) }
@@ -695,6 +700,23 @@ private fun GitHubUpdaterTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (isDebugSignedInstall) {
+            item(key = "debug_key_warning") {
+                VitalCard(borderColor = PulseOrange.copy(alpha = 0.5f)) {
+                    Text(
+                        text = "Passage unique vers la clé GitHub Release",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = PulseOrange
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Cette installation utilise encore le certificat USB debug (#${BuildConfig.VERSION_CODE}). Pour éviter l'erreur « package en conflit » : exportez vos données dans Rappels & Sécurité, désinstallez l'app une seule fois, installez l'APK depuis GitHub, puis réimportez votre sauvegarde. Toutes les mises à jour suivantes se feront ensuite automatiquement sans rien perdre.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
         item(key = "installed_version") {
             VitalCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1122,4 +1144,28 @@ private fun SecurityAndBackupTab(
             )
         }
     }
+}
+
+@Suppress("DEPRECATION")
+private fun isInstalledWithDebugCert(context: android.content.Context): Boolean {
+    return runCatching {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.GET_SIGNING_CERTIFICATES
+            )
+            info.signingInfo?.apkContentsSigners
+        } else {
+            val info = context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.GET_SIGNATURES
+            )
+            info.signatures
+        }
+        val factory = CertificateFactory.getInstance("X.509")
+        signatures?.any { sig ->
+            val cert = factory.generateCertificate(ByteArrayInputStream(sig.toByteArray())) as? X509Certificate
+            cert?.subjectX500Principal?.name?.contains("Android Debug", ignoreCase = true) == true
+        } == true
+    }.getOrDefault(false)
 }

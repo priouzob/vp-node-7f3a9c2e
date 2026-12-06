@@ -32,6 +32,49 @@ class SecureUpdaterConfigStore @Inject constructor(
     private val _healthActivity = MutableStateFlow(readHealthActivity())
     val healthActivity: StateFlow<HealthDailyActivity> = _healthActivity.asStateFlow()
 
+    private val _shoppingExclusions = MutableStateFlow(readShoppingExclusions())
+    val shoppingExclusions: StateFlow<List<String>> = _shoppingExclusions.asStateFlow()
+
+    fun toggleShoppingExclusion(term: String) {
+        val clean = term.trim().lowercase()
+        if (clean.isBlank()) return
+        val current = _shoppingExclusions.value.toMutableList()
+        if (current.any { it.equals(clean, ignoreCase = true) }) {
+            current.removeAll { it.equals(clean, ignoreCase = true) }
+        } else {
+            current.add(clean)
+        }
+        saveShoppingExclusions(current)
+    }
+
+    fun addShoppingExclusion(term: String) {
+        val clean = term.trim().lowercase()
+        if (clean.isBlank()) return
+        val current = _shoppingExclusions.value.toMutableList()
+        if (current.none { it.equals(clean, ignoreCase = true) }) {
+            current.add(clean)
+            saveShoppingExclusions(current)
+        }
+    }
+
+    fun removeShoppingExclusion(term: String) {
+        val clean = term.trim().lowercase()
+        val current = _shoppingExclusions.value.filterNot { it.equals(clean, ignoreCase = true) }
+        saveShoppingExclusions(current)
+    }
+
+    private fun saveShoppingExclusions(terms: List<String>) {
+        val normalized = terms.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
+        prefs.edit().putString(KEY_SHOPPING_EXCLUSIONS, normalized.joinToString("|")).apply()
+        _shoppingExclusions.value = normalized
+    }
+
+    private fun readShoppingExclusions(): List<String> {
+        val raw = prefs.getString(KEY_SHOPPING_EXCLUSIONS, "").orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split("|").map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
+    }
+
     fun recordHealthActivity(activity: HealthDailyActivity, epochDay: Long = LocalDate.now().toEpochDay()) {
         prefs.edit()
             .putLong(KEY_HEALTH_EPOCH_DAY, epochDay)
@@ -225,5 +268,6 @@ class SecureUpdaterConfigStore @Inject constructor(
         private const val KEY_HEALTH_LAST_SYNC_MS = "health_last_sync_ms"
         private const val KEY_HEALTH_SDK_AVAIL = "health_sdk_avail"
         private const val KEY_HEALTH_PERMS_GRANTED = "health_perms_granted"
+        private const val KEY_SHOPPING_EXCLUSIONS = "shopping_exclusions"
     }
 }

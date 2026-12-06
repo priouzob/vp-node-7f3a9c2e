@@ -10,6 +10,7 @@ import com.vitalpulse.app.data.local.dao.ShoppingDao
 import com.vitalpulse.app.data.local.mapper.toDomain
 import com.vitalpulse.app.data.local.mapper.toEntity
 import com.vitalpulse.app.data.local.seed.CuratedDataSeeder
+import com.vitalpulse.app.domain.calculator.NutritionCalculator
 import com.vitalpulse.app.domain.calculator.ShoppingListGenerator
 import com.vitalpulse.app.domain.model.DayOverride
 import com.vitalpulse.app.domain.model.FoodSource
@@ -115,17 +116,35 @@ class VitalPulseExtrasRepository @Inject constructor(
         widgetRefresher.refreshWidgets()
     }
 
-    suspend fun generateShoppingListFromPlanning(startDate: LocalDate, daysAhead: Int = 7): Int =
+    suspend fun generateShoppingListFromPlanning(
+        startDate: LocalDate,
+        daysAhead: Int = 7,
+        exclusions: List<String> = emptyList(),
+        variationSeed: Long = System.currentTimeMillis()
+    ): Int =
         withContext(ioDispatcher) {
             seeder.ensureSeeded()
             val startEpoch = startDate.toEpochDay()
             val endEpoch = startDate.plusDays((daysAhead - 1).coerceAtLeast(0).toLong()).toEpochDay()
+            val profile = profileDao.getProfileOnce()?.toDomain() ?: UserProfile()
+            val targets = NutritionCalculator.calculateDailyTargets(profile)
+            val allFoods = foodDao.getAllFoodsOnce().map { it.toDomain() }
             val plannedLogs = foodDao.getPlannedLogsInRangeOnce(startEpoch, endEpoch).map { it.toDomain() }
             val upcomingTasks = plannerDao.getTasksInRangeOnce(startEpoch, endEpoch).map { it.toDomain() }
-            val generated = ShoppingListGenerator.generateFromPlannedAndTasks(
+            val recentLogs = foodDao.observeLogsInRange(startEpoch - 7L, startEpoch).let {
+                foodDao.getLogsForDateOnce(startEpoch).map { e -> e.foodNameSnapshot.lowercase() }.toSet()
+            }
+            val generated = ShoppingListGenerator.generatePersonalizedShoppingList(
                 weekStartEpochDay = startEpoch,
+                daysAhead = daysAhead,
+                profile = profile,
+                targets = targets,
+                allFoods = allFoods,
                 plannedMeals = plannedLogs,
-                upcomingTasks = upcomingTasks
+                upcomingTasks = upcomingTasks,
+                recentConsumedNames = recentLogs,
+                exclusions = exclusions,
+                variationSeed = variationSeed
             )
             database.withTransaction {
                 shoppingDao.clearAutoShoppingItems()
@@ -135,6 +154,41 @@ class VitalPulseExtrasRepository @Inject constructor(
             }
             generated.size
         }
+
+    suspend fun replaceShoppingItem(
+        item: ShoppingItem,
+        exclusions: List<String>,
+        daysAhead: Int = 7
+    ): ShoppingItem? = withContext(ioDispatcher) {
+        seeder.ensureSeeded()
+        val profile = profileDao.getProfileOnce()?.toDomain() ?: UserProfile()
+        val targets = NutritionCalculator.calculateDailyTargets(profile)
+        val allFoods = foodDao.getAllFoodsOnce().map { it.toDomain() }
+        val currentItems = shoppingDao.getAllShoppingItemsOnce().map { it.toDomain() }
+        val replacement = ShoppingListGenerator.pickReplacementItem(
+            itemToReplace = item,
+            existingItems = currentItems,
+            allFoods = allFoods,
+            profile = profile,
+            targets = targets,
+            daysAhead = daysAhead,
+            exclusions = exclusions,
+            variationSeed = System.nanoTime()
+        ) ?: return@withContext null
+
+        database.withTransaction {
+            shoppingDao.deleteShoppingItem(item.id)
+            shoppingDao.upsertShoppingItem(replacement.toEntity())
+        }
+        replacement
+    }
+
+    suspend fun updateShoppingItemQuantity(id: Long, newQuantityText: String) = withContext(ioDispatcher) {
+        val clean = newQuantityText.trim()
+        if (clean.isNotBlank()) {
+            shoppingDao.updateShoppingQuantity(id, clean)
+        }
+    }
 
     suspend fun addManualShoppingItem(name: String, quantityText: String) = withContext(ioDispatcher) {
         val cleanName = name.trim()

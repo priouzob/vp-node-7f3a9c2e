@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -82,11 +84,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -100,10 +104,12 @@ import com.vitalpulse.app.domain.model.FoodLogEntry
 import com.vitalpulse.app.domain.model.FoodSource
 import com.vitalpulse.app.domain.model.MealCombo
 import com.vitalpulse.app.domain.model.MealSlot
+import com.vitalpulse.app.domain.model.NutrientFocus
 import com.vitalpulse.app.domain.model.NutritionPer100
 import com.vitalpulse.app.ui.components.BarcodeScannerDialog
 import com.vitalpulse.app.ui.components.MacroGapSuggestionsCard
 import com.vitalpulse.app.ui.components.MacroProgressBar
+import com.vitalpulse.app.ui.components.NutrientFocusBottomSheet
 import com.vitalpulse.app.ui.components.NutritionOcrScannerDialog
 import com.vitalpulse.app.ui.components.PlannedMealsCard
 import com.vitalpulse.app.ui.components.SectionHeader
@@ -320,14 +326,20 @@ fun NutritionScreenContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onAction(NutritionAction.OpenNutrientFocus(NutrientFocus.KCAL)) }
+                                    .padding(vertical = 2.dp)
+                            ) {
                                 Text(
                                     text = "$animKcal / ${state.targets.targetKcal} kcal",
                                     style = MaterialTheme.typography.headlineSmall,
                                     color = PulseOrange
                                 )
                                 Text(
-                                    text = "${NumberFormatters.formatPercent(state.percentages.kcalPct)} de votre besoin calculé",
+                                    text = "${NumberFormatters.formatPercent(state.percentages.kcalPct)} · Touchez un nutriment pour le compléter",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -341,15 +353,16 @@ fun NutritionScreenContent(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             MacroProgressBar(
                                 label = "Protéines",
                                 current = state.totals.proteinG,
                                 target = state.targets.proteinG,
                                 unit = "g",
                                 percentage = state.percentages.proteinPct,
-                                accentColor = ProteinEmerald
+                                accentColor = ProteinEmerald,
+                                onClick = { onAction(NutritionAction.OpenNutrientFocus(NutrientFocus.PROTEIN)) }
                             )
                             MacroProgressBar(
                                 label = "Glucides",
@@ -357,7 +370,8 @@ fun NutritionScreenContent(
                                 target = state.targets.carbsG,
                                 unit = "g",
                                 percentage = state.percentages.carbsPct,
-                                accentColor = CarbsViolet
+                                accentColor = CarbsViolet,
+                                onClick = { onAction(NutritionAction.OpenNutrientFocus(NutrientFocus.CARBS)) }
                             )
                             MacroProgressBar(
                                 label = "Lipides",
@@ -365,7 +379,8 @@ fun NutritionScreenContent(
                                 target = state.targets.fatsG,
                                 unit = "g",
                                 percentage = state.percentages.fatsPct,
-                                accentColor = FatsAmber
+                                accentColor = FatsAmber,
+                                onClick = { onAction(NutritionAction.OpenNutrientFocus(NutrientFocus.FATS)) }
                             )
                             MacroProgressBar(
                                 label = "Fibres",
@@ -373,7 +388,8 @@ fun NutritionScreenContent(
                                 target = state.targets.fiberG,
                                 unit = "g",
                                 percentage = state.percentages.fiberPct,
-                                accentColor = MicroTeal
+                                accentColor = MicroTeal,
+                                onClick = { onAction(NutritionAction.OpenNutrientFocus(NutrientFocus.FIBER)) }
                             )
                             MacroProgressBar(
                                 label = "Hydratation",
@@ -381,18 +397,19 @@ fun NutritionScreenContent(
                                 target = state.targets.waterMl.toDouble(),
                                 unit = "ml",
                                 percentage = state.percentages.waterPct,
-                                accentColor = WaterCyan
+                                accentColor = WaterCyan,
+                                onClick = { onAction(NutritionAction.OpenNutrientFocus(NutrientFocus.WATER)) }
                             )
                         }
 
                         AnimatedVisibility(visible = showMicroDetails) {
                             Column(
                                 modifier = Modifier.padding(top = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 HorizontalDivider()
                                 Text(
-                                    text = "Détails santé & micronutriments (% de l'objectif journalier)",
+                                    text = "Micronutriments (touchez une ligne pour voir quoi manger)",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -429,7 +446,8 @@ fun NutritionScreenContent(
                                     target = state.targets.calciumMg,
                                     unit = "mg",
                                     percentage = state.percentages.calciumPct,
-                                    accentColor = WaterCyan
+                                    accentColor = WaterCyan,
+                                    onClick = { onAction(NutritionAction.OpenNutrientFocus(NutrientFocus.CALCIUM)) }
                                 )
                                 MacroProgressBar(
                                     label = "Fer",
@@ -437,7 +455,8 @@ fun NutritionScreenContent(
                                     target = state.targets.ironMg,
                                     unit = "mg",
                                     percentage = state.percentages.ironPct,
-                                    accentColor = PulseOrange
+                                    accentColor = PulseOrange,
+                                    onClick = { onAction(NutritionAction.OpenNutrientFocus(NutrientFocus.IRON)) }
                                 )
                                 MacroProgressBar(
                                     label = "Vitamine C",
@@ -445,7 +464,8 @@ fun NutritionScreenContent(
                                     target = state.targets.vitaminCMg,
                                     unit = "mg",
                                     percentage = state.percentages.vitaminCPct,
-                                    accentColor = ProteinEmerald
+                                    accentColor = ProteinEmerald,
+                                    onClick = { onAction(NutritionAction.OpenNutrientFocus(NutrientFocus.VITAMIN_C)) }
                                 )
                                 MacroProgressBar(
                                     label = "Potassium",
@@ -453,7 +473,8 @@ fun NutritionScreenContent(
                                     target = state.targets.potassiumMg,
                                     unit = "mg",
                                     percentage = state.percentages.potassiumPct,
-                                    accentColor = MicroTeal
+                                    accentColor = MicroTeal,
+                                    onClick = { onAction(NutritionAction.OpenNutrientFocus(NutrientFocus.POTASSIUM)) }
                                 )
                             }
                         }
@@ -461,34 +482,38 @@ fun NutritionScreenContent(
                 }
 
                 item(key = "nut_quick_actions", contentType = "quick_actions") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(key = "act_copy_yesterday") {
                             OutlinedButton(
                                 onClick = { onAction(NutritionAction.CopyYesterdayMeals(null)) },
-                                modifier = Modifier.weight(1f)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Copier hier", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Copier hier", maxLines = 1, softWrap = false)
                             }
+                        }
+                        item(key = "act_combos") {
                             FilledTonalButton(
                                 onClick = { onAction(NutritionAction.OpenFoodPicker(MealSlot.DEJEUNER)) },
-                                modifier = Modifier.weight(1f)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Icon(Icons.Rounded.RestaurantMenu, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Combos (${state.mealCombos.size})", maxLines = 1)
+                                Text("Combos (${state.mealCombos.size})", maxLines = 1, softWrap = false)
                             }
+                        }
+                        item(key = "act_shopping") {
                             FilledTonalButton(
                                 onClick = { showShoppingSheet = true },
-                                modifier = Modifier.weight(1f)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Icon(Icons.Rounded.ShoppingCart, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Courses (${state.shoppingItems.size})", maxLines = 1)
+                                Text("Courses (${state.shoppingItems.size})", maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -669,12 +694,34 @@ fun NutritionScreenContent(
             if (showShoppingSheet) {
                 ShoppingListBottomSheet(
                     items = state.shoppingItems,
+                    exclusions = state.shoppingExclusions,
+                    selectedDays = state.shoppingDaysAhead,
                     onDismiss = { showShoppingSheet = false },
-                    onGenerate = { days -> onAction(NutritionAction.GenerateShoppingList(days)) },
+                    onGenerate = { days, seed -> onAction(NutritionAction.GenerateShoppingList(days, seed)) },
                     onAddManual = { n, q -> onAction(NutritionAction.AddManualShoppingItem(n, q)) },
                     onToggleItem = { id, checked -> onAction(NutritionAction.ToggleShoppingItem(id, checked)) },
                     onClearChecked = { onAction(NutritionAction.ClearCheckedShopping) },
-                    onDeleteItem = { id -> onAction(NutritionAction.DeleteShoppingItem(id)) }
+                    onDeleteItem = { id -> onAction(NutritionAction.DeleteShoppingItem(id)) },
+                    onReplaceItem = { item -> onAction(NutritionAction.ReplaceShoppingItem(item)) },
+                    onExcludeAndReplace = { item -> onAction(NutritionAction.ExcludeAndReplaceShoppingItem(item)) },
+                    onUpdateQuantity = { id, qty -> onAction(NutritionAction.UpdateShoppingItemQuantity(id, qty)) },
+                    onToggleExclusion = { term -> onAction(NutritionAction.ToggleShoppingExclusion(term)) },
+                    onAddExclusion = { term -> onAction(NutritionAction.AddShoppingExclusion(term)) }
+                )
+            }
+
+            state.selectedNutrientFocus?.let { focus ->
+                NutrientFocusBottomSheet(
+                    focus = focus,
+                    totals = state.totals,
+                    targets = state.targets,
+                    suggestions = state.nutrientSuggestions,
+                    onDismiss = { onAction(NutritionAction.CloseNutrientFocus) },
+                    onQuickAdd = { sug, slot -> onAction(NutritionAction.LogGapSuggestion(sug, slot)) },
+                    onCustomizeFood = { food, slot ->
+                        onAction(NutritionAction.OpenFoodPicker(slot))
+                        onAction(NutritionAction.SelectFoodForDraft(food, slot))
+                    }
                 )
             }
         }
@@ -738,6 +785,7 @@ private fun FoodPickerAndPortionSheet(
     var barcodeInput by remember { mutableStateOf("") }
     var showBarcodeRow by remember { mutableStateOf(false) }
     var pickerTab by remember { mutableIntStateOf(0) }
+    var localQuery by rememberSaveable { mutableStateOf(state.searchQuery) }
 
     LaunchedEffect(launchBarcodeOnOpen) {
         if (launchBarcodeOnOpen) {
@@ -832,10 +880,27 @@ private fun FoodPickerAndPortionSheet(
                     }
 
                     OutlinedTextField(
-                        value = state.searchQuery,
-                        onValueChange = { onAction(NutritionAction.SetSearchQuery(it)) },
+                        value = localQuery,
+                        onValueChange = {
+                            localQuery = it
+                            onAction(NutritionAction.SetSearchQuery(it))
+                        },
                         label = { Text("Produit, marque ou magasin (Lidl, Carrefour, Aldi…)") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (localQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        localQuery = ""
+                                        onAction(NutritionAction.SetSearchQuery(""))
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Effacer la recherche")
+                                }
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onAction(NutritionAction.SearchOpenFoodFacts) }),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

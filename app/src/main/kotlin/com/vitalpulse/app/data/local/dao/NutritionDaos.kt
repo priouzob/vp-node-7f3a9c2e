@@ -147,6 +147,9 @@ interface ShoppingDao {
     @Query("UPDATE shopping_items SET isChecked = :checked WHERE id = :id")
     suspend fun setShoppingItemChecked(id: Long, checked: Boolean)
 
+    @Query("UPDATE shopping_items SET totalQuantityText = :qtyText WHERE id = :id")
+    suspend fun updateShoppingQuantity(id: Long, qtyText: String)
+
     @Query("DELETE FROM shopping_items WHERE id = :id")
     suspend fun deleteShoppingItem(id: Long)
 

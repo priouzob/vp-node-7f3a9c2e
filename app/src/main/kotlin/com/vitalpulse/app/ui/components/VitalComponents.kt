@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -73,6 +74,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -205,7 +207,8 @@ fun MacroProgressBar(
     percentage: Double,
     accentColor: Color,
     modifier: Modifier = Modifier,
-    isMaxLimit: Boolean = false
+    isMaxLimit: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
     val fraction = if (target > 0.0) (current / target).toFloat().coerceIn(0f, 1f) else 0f
     val animatedFraction by animateFloatAsState(
@@ -216,13 +219,29 @@ fun MacroProgressBar(
     val overLimit = isMaxLimit && current > target && target > 0
     val barColor = if (overLimit) AlertRed else accentColor
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onClick)
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                } else {
+                    Modifier
+                }
+            )
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 Box(
                     modifier = Modifier
                         .size(8.dp)
@@ -233,7 +252,9 @@ fun MacroProgressBar(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -253,6 +274,15 @@ fun MacroProgressBar(
                         color = barColor,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+                if (onClick != null) {
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "Voir les aliments pour $label",
+                        tint = barColor,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -624,11 +654,12 @@ fun AdaptiveTaskCard(
         ),
         label = "checkScale_${task.id}"
     )
+    val baseCardColor = MaterialTheme.colorScheme.surfaceContainerLow
     val cardBg by animateColorAsState(
         targetValue = when {
-            task.isSkippedForRest -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f)
-            task.isCompleted -> categoryColor.copy(alpha = 0.06f)
-            else -> MaterialTheme.colorScheme.surfaceContainerLow
+            task.isSkippedForRest -> MaterialTheme.colorScheme.surfaceContainerHigh
+            task.isCompleted -> categoryColor.copy(alpha = 0.09f).compositeOver(baseCardColor)
+            else -> baseCardColor
         },
         label = "taskBg_${task.id}"
     )
@@ -637,7 +668,7 @@ fun AdaptiveTaskCard(
     VitalCard(
         modifier = modifier,
         containerColor = cardBg,
-        borderColor = if (task.isCompleted) categoryColor.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+        borderColor = if (task.isCompleted) categoryColor.copy(alpha = 0.40f) else MaterialTheme.colorScheme.outlineVariant
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1044,20 +1075,42 @@ fun AdaptiveTaskCard(
 
         if (!task.isSkippedForRest && task.taskType == TaskType.NUTRITION) {
             Spacer(modifier = Modifier.height(10.dp))
-            FilledTonalButton(
-                onClick = onToggleDone,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                modifier = Modifier.height(40.dp)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (task.isCompleted) {
+                    categoryColor.copy(alpha = 0.14f).compositeOver(baseCardColor)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (task.isCompleted) categoryColor.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onToggleDone)
             ) {
-                Icon(
-                    imageVector = if (task.isCompleted) Icons.Rounded.Check else Icons.Rounded.Restaurant,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (task.isCompleted) "Loggé dans Nutrition (annuler)" else "Valider & logger dans Nutrition"
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (task.isCompleted) Icons.Rounded.Check else Icons.Rounded.Restaurant,
+                        contentDescription = null,
+                        tint = if (task.isCompleted) categoryColor else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (task.isCompleted) "Loggé dans Nutrition · Appuyer pour annuler" else "Valider & logger dans Nutrition",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (task.isCompleted) categoryColor else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

@@ -19,6 +19,7 @@ import com.vitalpulse.app.domain.model.HealthDailyActivity
 import com.vitalpulse.app.domain.model.MacroGapSuggestion
 import com.vitalpulse.app.domain.model.MealCombo
 import com.vitalpulse.app.domain.model.MealSlot
+import com.vitalpulse.app.domain.model.NutrientFocus
 import com.vitalpulse.app.domain.model.NutrientImpactPreview
 import com.vitalpulse.app.domain.model.NutritionTotals
 import com.vitalpulse.app.domain.model.ShoppingItem
@@ -26,6 +27,7 @@ import com.vitalpulse.app.domain.model.TaskCategory
 import com.vitalpulse.app.domain.model.TaskType
 import com.vitalpulse.app.domain.model.UserProfile
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -93,7 +96,11 @@ data class NutritionUiState(
     val allFoods: List<FoodItem> = emptyList(),
     val mealCombos: List<MealCombo> = emptyList(),
     val macroSuggestions: List<MacroGapSuggestion> = emptyList(),
+    val selectedNutrientFocus: NutrientFocus? = null,
+    val nutrientSuggestions: List<MacroGapSuggestion> = emptyList(),
     val shoppingItems: List<ShoppingItem> = emptyList(),
+    val shoppingExclusions: List<String> = emptyList(),
+    val shoppingDaysAhead: Int = 7,
     val isRestDay: Boolean = false,
     val restDayCyclingActive: Boolean = false,
     val healthActivity: HealthDailyActivity = HealthDailyActivity(),
@@ -144,11 +151,18 @@ sealed interface NutritionAction {
     data class ToggleDraftAlsoCreateTask(val alsoCreate: Boolean) : NutritionAction
     data class ConfirmPlannedMeal(val entryId: Long) : NutritionAction
     data class LogGapSuggestion(val suggestion: MacroGapSuggestion, val mealSlot: MealSlot) : NutritionAction
-    data class GenerateShoppingList(val daysAhead: Int = 7) : NutritionAction
+    data class GenerateShoppingList(val daysAhead: Int = 7, val variationSeed: Long = System.currentTimeMillis()) : NutritionAction
     data class AddManualShoppingItem(val name: String, val quantityText: String) : NutritionAction
     data class ToggleShoppingItem(val id: Long, val checked: Boolean) : NutritionAction
     data object ClearCheckedShopping : NutritionAction
     data class DeleteShoppingItem(val id: Long) : NutritionAction
+    data class ReplaceShoppingItem(val item: ShoppingItem) : NutritionAction
+    data class ExcludeAndReplaceShoppingItem(val item: ShoppingItem) : NutritionAction
+    data class UpdateShoppingItemQuantity(val id: Long, val newQtyText: String) : NutritionAction
+    data class ToggleShoppingExclusion(val term: String) : NutritionAction
+    data class AddShoppingExclusion(val term: String) : NutritionAction
+    data class OpenNutrientFocus(val focus: NutrientFocus) : NutritionAction
+    data object CloseNutrientFocus : NutritionAction
 }
 
 sealed interface NutritionEvent {
@@ -160,7 +174,7 @@ sealed interface NutritionEvent {
 class NutritionViewModel @Inject constructor(
     private val repository: VitalPulseRepository,
     private val extrasRepository: VitalPulseExtrasRepository,
-    configStore: SecureUpdaterConfigStore
+    private val configStore: SecureUpdaterConfigStore
 ) : ViewModel() {
 
     private val _selectedDate = MutableStateFlow(LocalDate.now())
@@ -172,6 +186,8 @@ class NutritionViewModel @Inject constructor(
     private val _prefillCustomBarcode = MutableStateFlow<String?>(null)
     private val _sheetState = MutableStateFlow<NutritionSheetState>(NutritionSheetState.None)
     private val _draftSelection = MutableStateFlow<FoodDraftSelection?>(null)
+    private val _selectedNutrientFocus = MutableStateFlow<NutrientFocus?>(null)
+    private val _shoppingDaysAhead = MutableStateFlow(7)
     private var autoSearchJob: Job? = null
 
     private val _events = Channel<NutritionEvent>(Channel.BUFFERED)
@@ -188,9 +204,17 @@ class NutritionViewModel @Inject constructor(
     private val extrasFlow = combine(
         overrideFlow,
         extrasRepository.observeShoppingItems(),
-        configStore.healthActivity
-    ) { dayOverride, shopping, health ->
-        NutritionExtrasBundle(dayOverride?.isRestDay == true, shopping, health)
+        configStore.healthActivity,
+        configStore.shoppingExclusions,
+        _shoppingDaysAhead
+    ) { dayOverride, shopping, health, exclusions, shoppingDays ->
+        NutritionExtrasBundle(
+            isRestDay = dayOverride?.isRestDay == true,
+            shoppingItems = shopping,
+            healthActivity = health,
+            shoppingExclusions = exclusions,
+            shoppingDaysAhead = shoppingDays
+        )
     }
 
     private val dataFlow = combine(
@@ -216,9 +240,10 @@ class NutritionViewModel @Inject constructor(
     private val sheetAndPrefillFlow = combine(
         _sheetState,
         _draftSelection,
-        _prefillCustomBarcode
-    ) { sheet, draft, barcode ->
-        Triple(sheet, draft, barcode)
+        _prefillCustomBarcode,
+        _selectedNutrientFocus
+    ) { sheet, draft, barcode, nutrientFocus ->
+        UiOverlayBundle(sheet, draft, barcode, nutrientFocus)
     }
 
     val uiState: StateFlow<NutritionUiState> = combine(
@@ -226,8 +251,11 @@ class NutritionViewModel @Inject constructor(
         extrasFlow,
         searchFlow,
         sheetAndPrefillFlow
-    ) { data, extras, search, uiPair ->
-        val (sheet, draft, prefillBarcode) = uiPair
+    ) { data, extras, search, overlay ->
+        val sheet = overlay.sheet
+        val draft = overlay.draft
+        val prefillBarcode = overlay.prefillBarcode
+        val nutrientFocus = overlay.nutrientFocus
         val date = data.date
         val profile = data.profile
         val consumedLogs = data.logs.filter { !it.isPlanned }
@@ -247,8 +275,21 @@ class NutritionViewModel @Inject constructor(
             currentTotals = totals,
             foods = foods,
             combos = combos,
-            limit = 3
+            limit = 3,
+            exclusions = extras.shoppingExclusions
         )
+        val focusSuggestions = if (nutrientFocus != null) {
+            MacroGapSuggester.suggestForNutrient(
+                focus = nutrientFocus,
+                targets = targets,
+                currentTotals = totals,
+                foods = foods,
+                limit = 15,
+                exclusions = extras.shoppingExclusions
+            )
+        } else {
+            emptyList()
+        }
         val impact = draft?.let {
             NutritionCalculator.computeImpactPreview(
                 currentToday = totals,
@@ -268,7 +309,11 @@ class NutritionViewModel @Inject constructor(
             allFoods = foods,
             mealCombos = combos,
             macroSuggestions = suggestions,
+            selectedNutrientFocus = nutrientFocus,
+            nutrientSuggestions = focusSuggestions,
             shoppingItems = extras.shoppingItems,
+            shoppingExclusions = extras.shoppingExclusions,
+            shoppingDaysAhead = extras.shoppingDaysAhead,
             isRestDay = extras.isRestDay,
             restDayCyclingActive = profile.restDayCalorieCyclingEnabled && profile.customCaloriesKcal == null,
             healthActivity = extras.healthActivity,
@@ -319,7 +364,14 @@ class NutritionViewModel @Inject constructor(
             is NutritionAction.AddManualShoppingItem,
             is NutritionAction.ToggleShoppingItem,
             NutritionAction.ClearCheckedShopping,
-            is NutritionAction.DeleteShoppingItem -> handleShoppingAndPlanAction(action)
+            is NutritionAction.DeleteShoppingItem,
+            is NutritionAction.ReplaceShoppingItem,
+            is NutritionAction.ExcludeAndReplaceShoppingItem,
+            is NutritionAction.UpdateShoppingItemQuantity,
+            is NutritionAction.ToggleShoppingExclusion,
+            is NutritionAction.AddShoppingExclusion,
+            is NutritionAction.OpenNutrientFocus,
+            NutritionAction.CloseNutrientFocus -> handleShoppingAndPlanAction(action)
         }
     }
 
@@ -331,17 +383,26 @@ class NutritionViewModel @Inject constructor(
                 _remoteError.value = null
                 autoSearchJob?.cancel()
                 val trimmed = action.query.trim()
-                if (trimmed.length >= 3 && FoodSearchMatcher.filterAndRank(uiState.value.allFoods, trimmed).isEmpty()) {
+                if (trimmed.isEmpty()) {
+                    _remoteResults.value = emptyList()
+                    _isSearchingRemote.value = false
+                } else if (trimmed.length >= 3) {
                     autoSearchJob = viewModelScope.launch {
                         delay(450L)
-                        if (_searchQuery.value.trim() == trimmed && uiState.value.filteredLocalFoods.isEmpty()) {
+                        val localMatches = withContext(Dispatchers.Default) {
+                            FoodSearchMatcher.filterAndRank(uiState.value.allFoods, trimmed)
+                        }
+                        if (_searchQuery.value.trim() == trimmed && localMatches.isEmpty()) {
                             runRemoteSearch()
                         }
                     }
                 }
             }
             is NutritionAction.SelectCategory -> _selectedCategory.value = action.category
-            is NutritionAction.OpenFoodPicker -> _sheetState.value = NutritionSheetState.PickFood(action.mealSlot)
+            is NutritionAction.OpenFoodPicker -> {
+                _selectedNutrientFocus.value = null
+                _sheetState.value = NutritionSheetState.PickFood(action.mealSlot)
+            }
             is NutritionAction.OpenBarcodeScanner -> {
                 _remoteError.value = null
                 _prefillCustomBarcode.value = null
@@ -600,11 +661,17 @@ class NutritionViewModel @Inject constructor(
                 _events.send(NutritionEvent.ShowMessage("${sug.title} ajouté pour vos macros !"))
             }
             is NutritionAction.GenerateShoppingList -> viewModelScope.launch {
-                val count = extrasRepository.generateShoppingListFromPlanning(_selectedDate.value, action.daysAhead)
+                _shoppingDaysAhead.value = action.daysAhead
+                val count = extrasRepository.generateShoppingListFromPlanning(
+                    startDate = _selectedDate.value,
+                    daysAhead = action.daysAhead,
+                    exclusions = configStore.shoppingExclusions.value,
+                    variationSeed = action.variationSeed
+                )
                 val msg = if (count > 0) {
-                    "$count ingrédient(s) généré(s) depuis votre planning"
+                    "$count produits & plats générés selon votre profil (${action.daysAhead} j)"
                 } else {
-                    "Aucun repas planifié ou aliment lié sur la période"
+                    "Aucun produit compatible avec vos exclusions"
                 }
                 _events.send(NutritionEvent.ShowMessage(msg))
             }
@@ -620,6 +687,46 @@ class NutritionViewModel @Inject constructor(
             is NutritionAction.DeleteShoppingItem -> viewModelScope.launch {
                 extrasRepository.deleteShoppingItem(action.id)
             }
+            is NutritionAction.ReplaceShoppingItem -> viewModelScope.launch {
+                val rep = extrasRepository.replaceShoppingItem(
+                    item = action.item,
+                    exclusions = configStore.shoppingExclusions.value,
+                    daysAhead = _shoppingDaysAhead.value
+                )
+                val msg = if (rep != null) "Remplacé par ${rep.name}" else "Aucune autre alternative trouvée"
+                _events.send(NutritionEvent.ShowMessage(msg))
+            }
+            is NutritionAction.ExcludeAndReplaceShoppingItem -> viewModelScope.launch {
+                val cleanTerm = action.item.name.trim()
+                configStore.addShoppingExclusion(cleanTerm)
+                val updatedExclusions = configStore.shoppingExclusions.value
+                val rep = extrasRepository.replaceShoppingItem(
+                    item = action.item,
+                    exclusions = updatedExclusions,
+                    daysAhead = _shoppingDaysAhead.value
+                )
+                val msg = if (rep != null) {
+                    "« $cleanTerm » exclu · remplacé par ${rep.name}"
+                } else {
+                    "« $cleanTerm » exclu des prochaines listes"
+                }
+                _events.send(NutritionEvent.ShowMessage(msg))
+            }
+            is NutritionAction.UpdateShoppingItemQuantity -> viewModelScope.launch {
+                extrasRepository.updateShoppingItemQuantity(action.id, action.newQtyText)
+            }
+            is NutritionAction.ToggleShoppingExclusion -> {
+                configStore.toggleShoppingExclusion(action.term)
+            }
+            is NutritionAction.AddShoppingExclusion -> {
+                configStore.addShoppingExclusion(action.term)
+            }
+            is NutritionAction.OpenNutrientFocus -> {
+                _selectedNutrientFocus.value = action.focus
+            }
+            NutritionAction.CloseNutrientFocus -> {
+                _selectedNutrientFocus.value = null
+            }
             else -> Unit
         }
     }
@@ -627,7 +734,16 @@ class NutritionViewModel @Inject constructor(
     private data class NutritionExtrasBundle(
         val isRestDay: Boolean,
         val shoppingItems: List<ShoppingItem>,
-        val healthActivity: HealthDailyActivity
+        val healthActivity: HealthDailyActivity,
+        val shoppingExclusions: List<String>,
+        val shoppingDaysAhead: Int
+    )
+
+    private data class UiOverlayBundle(
+        val sheet: NutritionSheetState,
+        val draft: FoodDraftSelection?,
+        val prefillBarcode: String?,
+        val nutrientFocus: NutrientFocus?
     )
 
     private data class NutritionDataBundle(

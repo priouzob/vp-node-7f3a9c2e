@@ -185,3 +185,21 @@ data class MacroGapSuggestion(
     val nutrition: NutritionTotals,
     val matchReason: String
 )
+
+enum class NutrientFocus(
+    val labelFr: String,
+    val unit: String,
+    val descriptionFr: String,
+    val isLowerBetter: Boolean = false
+) {
+    KCAL("Calories", "kcal", "Énergie totale restante"),
+    PROTEIN("Protéines", "g", "Maintien musculaire & satiété"),
+    CARBS("Glucides", "g", "Énergie & récupération"),
+    FATS("Lipides", "g", "Acides gras essentiels & hormones"),
+    FIBER("Fibres", "g", "Digestion & assimilation"),
+    WATER("Hydratation", "ml", "Volume hydrique total"),
+    CALCIUM("Calcium", "mg", "Santé osseuse & contraction musculaire"),
+    IRON("Fer", "mg", "Oxygénation & lutte contre la fatigue"),
+    VITAMIN_C("Vitamine C", "mg", "Immunité, tonus & absorption du fer"),
+    POTASSIUM("Potassium", "mg", "Équilibre électrolytique & récupération")
+}

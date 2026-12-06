@@ -1,5 +1,6 @@
 package com.vitalpulse.app.data.remote
 
+import com.vitalpulse.app.domain.model.FoodCategory
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -51,5 +52,40 @@ class OpenFoodFactsClientTest {
         assertEquals("Herta", prod?.brands)
         assertEquals(95.0, prod?.servingQuantity ?: 0.0, 0.01)
         assertEquals(264.0, prod?.nutriments?.energyKcal100g ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun `parses Search-a-licious OpenFoodFacts JSON hits cleanly`() {
+        val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+        val client = OpenFoodFactsClient(OkHttpClient(), json)
+        val payload = """
+            {
+              "hits": [
+                {
+                  "code": "4056489021445",
+                  "product_name": "Skyr Nature Islandais",
+                  "brands": ["xx:milbona"],
+                  "stores": ["lidl"],
+                  "categories": ["en:dairies", "en:yogurts"],
+                  "serving_quantity": 150.0,
+                  "nutriments": {
+                    "energy-kcal_100g": 62.0,
+                    "proteins_100g": 11.0,
+                    "carbohydrates_100g": 4.0,
+                    "fat_100g": 0.2
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val list = client.parseSearchAliciousJson(payload)
+        assertEquals(1, list.size)
+        val item = list.first()
+        assertEquals("Skyr Nature Islandais", item.name)
+        assertTrue(item.brand.contains("milbona", ignoreCase = true))
+        assertTrue(item.brand.contains("lidl", ignoreCase = true))
+        assertEquals(FoodCategory.LAITIER, item.category)
+        assertEquals(150.0, item.defaultServingAmount, 0.01)
     }
 }

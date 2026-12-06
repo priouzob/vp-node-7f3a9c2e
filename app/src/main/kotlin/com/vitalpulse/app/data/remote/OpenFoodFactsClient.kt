@@ -10,6 +10,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -20,6 +24,24 @@ import javax.inject.Singleton
 @Serializable
 data class OffSearchResponse(
     val products: List<OffProductDto> = emptyList()
+)
+
+@Serializable
+data class OffSearchAliciousResponse(
+    val hits: List<OffSearchAliciousHit> = emptyList()
+)
+
+@Serializable
+data class OffSearchAliciousHit(
+    val code: String? = null,
+    @SerialName("product_name") val productName: String? = null,
+    @SerialName("product_name_fr") val productNameFr: String? = null,
+    val brands: JsonElement? = null,
+    val stores: JsonElement? = null,
+    @SerialName("serving_size") val servingSize: String? = null,
+    @SerialName("serving_quantity") val servingQuantity: Double? = null,
+    val categories: JsonElement? = null,
+    val nutriments: OffNutrimentsDto? = null
 )
 
 @Serializable
@@ -64,34 +86,80 @@ class OpenFoodFactsClient @Inject constructor(
 ) {
 
     suspend fun searchProducts(query: String): Result<List<FoodItem>> = withContext(ioDispatcher) {
+        val trimmed = query.trim()
         runCatching {
-            val url = "https://fr.openfoodfacts.org/cgi/search.pl".toHttpUrl().newBuilder()
-                .addQueryParameter("search_terms", query.trim())
-                .addQueryParameter("search_simple", "1")
-                .addQueryParameter("action", "process")
-                .addQueryParameter("json", "1")
-                .addQueryParameter("page_size", "20")
-                .addQueryParameter(
-                    "fields",
-                    "code,product_name,product_name_fr,brands,serving_size,serving_quantity,categories_tags,nutriments"
-                )
-                .build()
+            val primary = querySearchAlicious("countries:\"en:france\" AND ($trimmed)")
+            if (primary.isNotEmpty()) return@runCatching primary
 
-            val request = Request.Builder()
-                .url(url)
-                .header("User-Agent", "VitalPulse-Android/1.0 (personal-tracker)")
-                .get()
-                .build()
+            val broad = querySearchAlicious(trimmed)
+            if (broad.isNotEmpty()) return@runCatching broad
 
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("Erreur OpenFoodFacts HTTP ${response.code}")
-                }
-                val body = response.body?.string().orEmpty()
-                val parsed = json.decodeFromString<OffSearchResponse>(body)
-                parsed.products.mapNotNull { it.toFoodItemOrNull() }
-            }
+            queryApiV2Fallback(trimmed)
+        }.recoverCatching { primaryErr ->
+            runCatching { queryApiV2Fallback(trimmed) }
+                .getOrElse { throw IllegalStateException("Recherche en ligne momentanément indisponible (${primaryErr.message ?: "réseau"}). Vos 15 000+ produits locaux restent accessibles.") }
         }
+    }
+
+    private fun querySearchAlicious(luceneQuery: String): List<FoodItem> {
+        val url = "https://search.openfoodfacts.org/search".toHttpUrl().newBuilder()
+            .addQueryParameter("q", luceneQuery)
+            .addQueryParameter("page_size", "24")
+            .addQueryParameter("sort_by", "-unique_scans_n")
+            .addQueryParameter(
+                "fields",
+                "code,product_name,product_name_fr,brands,stores,serving_size,serving_quantity,categories,nutriments"
+            )
+            .build()
+
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "VitalPulse-Android/1.0 (https://github.com/priouzob/vp-node-7f3a9c2e)")
+            .get()
+            .build()
+
+        return httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                error("OpenFoodFacts Search HTTP ${response.code}")
+            }
+            val body = response.body?.string().orEmpty()
+            val parsed = json.decodeFromString<OffSearchAliciousResponse>(body)
+            parsed.hits.mapNotNull { it.toFoodItemOrNull() }
+        }
+    }
+
+    private fun queryApiV2Fallback(query: String): List<FoodItem> {
+        val url = "https://world.openfoodfacts.org/api/v2/search".toHttpUrl().newBuilder()
+            .addQueryParameter("countries_tags_en", "france")
+            .addQueryParameter("categories_tags_en", "")
+            .addQueryParameter("brands_tags", "")
+            .addQueryParameter("page_size", "20")
+            .addQueryParameter("filter", query)
+            .addQueryParameter(
+                "fields",
+                "code,product_name,product_name_fr,brands,serving_size,serving_quantity,categories_tags,nutriments"
+            )
+            .build()
+
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "VitalPulse-Android/1.0 (https://github.com/priouzob/vp-node-7f3a9c2e)")
+            .get()
+            .build()
+
+        return httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                error("HTTP ${response.code}")
+            }
+            val body = response.body?.string().orEmpty()
+            val parsed = json.decodeFromString<OffSearchResponse>(body)
+            parsed.products.mapNotNull { it.toFoodItemOrNull() }
+        }
+    }
+
+    internal fun parseSearchAliciousJson(body: String): List<FoodItem> {
+        val parsed = json.decodeFromString<OffSearchAliciousResponse>(body)
+        return parsed.hits.mapNotNull { it.toFoodItemOrNull() }
     }
 
     suspend fun lookupBarcode(barcode: String): Result<FoodItem?> = withContext(ioDispatcher) {
@@ -126,8 +194,76 @@ class OpenFoodFactsClient @Inject constructor(
         val resolvedName = (productNameFr?.takeIf { it.isNotBlank() } ?: productName)?.trim()
             ?: return null
         val n = nutriments ?: return null
-        val kcal = n.energyKcal100g ?: 0.0
-        val tagsText = categoriesTags.joinToString(" ").lowercase()
+        return buildFoodItem(
+            code = code,
+            name = resolvedName,
+            brand = brands?.trim().orEmpty(),
+            tagsList = categoriesTags,
+            servingSize = servingSize,
+            servingQuantity = servingQuantity,
+            nutriments = n
+        )
+    }
+
+    private fun OffSearchAliciousHit.toFoodItemOrNull(): FoodItem? {
+        val resolvedName = (productNameFr?.takeIf { it.isNotBlank() } ?: productName)?.trim()
+            ?: return null
+        val n = nutriments ?: return null
+        val brandList = extractTagStrings(brands).take(2)
+        val storeList = extractTagStrings(stores).take(2)
+        val displayBrand = buildString {
+            append(brandList.joinToString(", "))
+            if (storeList.isNotEmpty()) {
+                val cleanStores = storeList.filterNot { st ->
+                    brandList.any { it.contains(st, ignoreCase = true) }
+                }
+                if (cleanStores.isNotEmpty()) {
+                    if (isNotEmpty()) append(" (")
+                    append(cleanStores.joinToString(" / "))
+                    if (brandList.isNotEmpty()) append(")")
+                }
+            }
+        }
+        return buildFoodItem(
+            code = code,
+            name = resolvedName,
+            brand = displayBrand,
+            tagsList = extractTagStrings(categories),
+            servingSize = servingSize,
+            servingQuantity = servingQuantity,
+            nutriments = n
+        )
+    }
+
+    private fun extractTagStrings(element: JsonElement?): List<String> {
+        return when (element) {
+            is JsonArray -> element.mapNotNull { item ->
+                (item as? JsonPrimitive)?.contentOrNull
+                    ?.substringAfter(':')
+                    ?.replace('-', ' ')
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+            }
+            is JsonPrimitive -> element.contentOrNull
+                ?.split(',')
+                ?.map { it.substringAfter(':').replace('-', ' ').trim() }
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
+            else -> emptyList()
+        }
+    }
+
+    private fun buildFoodItem(
+        code: String?,
+        name: String,
+        brand: String,
+        tagsList: List<String>,
+        servingSize: String?,
+        servingQuantity: Double?,
+        nutriments: OffNutrimentsDto
+    ): FoodItem {
+        val kcal = nutriments.energyKcal100g ?: 0.0
+        val tagsText = tagsList.joinToString(" ").lowercase()
         val isDrink = tagsText.contains("beverage") || tagsText.contains("boisson") ||
             tagsText.contains("milk") || tagsText.contains("lait") || tagsText.contains("juice")
         val isDairy = tagsText.contains("dairy") || tagsText.contains("laitier") || tagsText.contains("milk") || tagsText.contains("yogurt")
@@ -143,7 +279,6 @@ class OpenFoodFactsClient @Inject constructor(
         val servingAmt = servingQuantity?.takeIf { it > 0.0 } ?: 100.0
         val servingLabel = servingSize?.takeIf { it.isNotBlank() } ?: "100 ${if (isDrink) "ml" else "g"}"
 
-        // OpenFoodFacts stores calcium/iron/vitC/potassium in g/100g; convert to mg/100g when small (<10)
         fun toMg(raw: Double?): Double {
             if (raw == null || raw <= 0.0) return 0.0
             return if (raw < 10.0) raw * 1000.0 else raw
@@ -152,8 +287,8 @@ class OpenFoodFactsClient @Inject constructor(
         return FoodItem(
             id = 0L,
             externalKey = code?.let { "off_$it" },
-            name = resolvedName,
-            brand = brands?.trim().orEmpty(),
+            name = name,
+            brand = brand,
             category = category,
             barcode = code,
             isLiquid = isDrink,
@@ -162,17 +297,17 @@ class OpenFoodFactsClient @Inject constructor(
             hydrationContributionFactor = if (isDrink) 0.85 else 0.0,
             per100 = NutritionPer100(
                 kcal = kcal,
-                proteinG = n.proteins100g ?: 0.0,
-                carbsG = n.carbohydrates100g ?: 0.0,
-                sugarsG = n.sugars100g ?: 0.0,
-                fatsG = n.fat100g ?: 0.0,
-                saturatedFatsG = n.saturatedFat100g ?: 0.0,
-                fiberG = n.fiber100g ?: 0.0,
-                saltG = n.salt100g ?: 0.0,
-                calciumMg = toMg(n.calcium100g),
-                ironMg = toMg(n.iron100g),
-                vitaminCMg = toMg(n.vitaminC100g),
-                potassiumMg = toMg(n.potassium100g)
+                proteinG = nutriments.proteins100g ?: 0.0,
+                carbsG = nutriments.carbohydrates100g ?: 0.0,
+                sugarsG = nutriments.sugars100g ?: 0.0,
+                fatsG = nutriments.fat100g ?: 0.0,
+                saturatedFatsG = nutriments.saturatedFat100g ?: 0.0,
+                fiberG = nutriments.fiber100g ?: 0.0,
+                saltG = nutriments.salt100g ?: 0.0,
+                calciumMg = toMg(nutriments.calcium100g),
+                ironMg = toMg(nutriments.iron100g),
+                vitaminCMg = toMg(nutriments.vitaminC100g),
+                potassiumMg = toMg(nutriments.potassium100g)
             ),
             isFavorite = false,
             source = FoodSource.OPENFOODFACTS
