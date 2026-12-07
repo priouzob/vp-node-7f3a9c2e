@@ -209,34 +209,13 @@ class TodayViewModel @Inject constructor(
         }
     }
 
-    private val metaFlow = combine(
-        _filterTab,
-        _sheetState,
-        _dismissedProgressionIds,
-        _restTimer,
-        updaterRepository.checkState
-    ) { filter, sheet, dismissed, timer, updateState ->
-        MetaBundle(filter, sheet, dismissed, timer, updateState)
-    }
-
-    private val activityAndMetaFlow = combine(
-        metaFlow,
-        configStore.healthActivity,
-        configStore.workoutLogs
-    ) { meta, health, workoutLogs ->
-        Triple(meta, health, workoutLogs)
-    }
-
-    val uiState: StateFlow<TodayUiState> = combine(
+    private val todayHeavyFlow = combine(
         dayDataFlow,
         repository.observeProfile(),
         repository.observeAllFoods(),
-        activityAndMetaFlow
-    ) { day, profile, foods, (meta, health, workoutLogs) ->
-        val filter = meta.filter
-        val sheet = meta.sheet
-        val updateState = meta.updateState
-
+        _dismissedProgressionIds,
+        combine(configStore.healthActivity, configStore.workoutLogs) { health, logs -> health to logs }
+    ) { day, profile, foods, dismissedIds, (health, workoutLogs) ->
         val isRestDay = day.override?.isRestDay == true
         val workoutKcalForDate = workoutLogs
             .filter { it.dateEpochDay == day.date.toEpochDay() }
@@ -252,7 +231,12 @@ class TodayViewModel @Inject constructor(
         val totals = consumedLogs.sumStrictWaterNutrition()
         val pcts = NutritionCalculator.computeDailyPercentages(totals, targets)
 
-        val foodById = foods.associateBy { it.id }
+        val neededFoodIds = day.tasks.mapNotNull { it.linkedFoodId }.toHashSet()
+        val foodById = if (neededFoodIds.isEmpty()) {
+            emptyMap()
+        } else {
+            foods.filter { it.id in neededFoodIds }.associateBy { it.id }
+        }
         val hints = buildFoodMacroHints(day.tasks, foodById, targets)
 
         val overridesByDay = day.weekOverrides.associateBy { it.dateEpochDay }
@@ -273,7 +257,7 @@ class TodayViewModel @Inject constructor(
 
         val suggestions = buildMap {
             for (task in day.tasks) {
-                if (task.id !in meta.dismissedIds) {
+                if (task.id !in dismissedIds) {
                     SchedulePlannerEngine.detectProgressionSuggestion(task, day.recentHistory)?.let {
                         put(task.id, it)
                     }
@@ -289,24 +273,40 @@ class TodayViewModel @Inject constructor(
             intakeTotals = totals,
             percentages = pcts,
             tasks = day.tasks,
-            filterTab = filter,
             dayOverride = day.override,
             weekSummaries = weekSummaries,
             foods = foods,
             foodMacroHints = hints,
             progressionSuggestions = suggestions,
-            restTimer = meta.timer,
-            sheetState = sheet,
-            hasAvailableUpdate = updateState is UpdateCheckState.UpdateAvailable,
             healthActivity = health,
             restDayCyclingActive = profile.restDayCalorieCyclingEnabled && profile.customCaloriesKcal == null
         )
     }.flowOn(kotlinx.coroutines.Dispatchers.Default)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = TodayUiState()
+
+    private val fastUiMetaFlow = combine(
+        _filterTab,
+        _sheetState,
+        _restTimer,
+        updaterRepository.checkState
+    ) { filter, sheet, timer, updateState ->
+        MetaBundle(filter, sheet, emptySet(), timer, updateState)
+    }
+
+    val uiState: StateFlow<TodayUiState> = combine(
+        todayHeavyFlow,
+        fastUiMetaFlow
+    ) { baseState, fastMeta ->
+        baseState.copy(
+            filterTab = fastMeta.filter,
+            sheetState = fastMeta.sheet,
+            restTimer = fastMeta.timer,
+            hasAvailableUpdate = fastMeta.updateState is UpdateCheckState.UpdateAvailable
         )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(30_000),
+        initialValue = TodayUiState()
+    )
 
     fun onAction(action: TodayAction) {
         when (action) {

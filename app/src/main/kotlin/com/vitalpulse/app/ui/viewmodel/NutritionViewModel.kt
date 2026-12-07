@@ -267,60 +267,19 @@ class NutritionViewModel @Inject constructor(
         NutritionDataBundle(date, profile, logs, foods, combos)
     }
 
-    private val searchFlow = combine(
-        _searchQuery,
-        _selectedCategory,
-        _remoteResults,
-        _isSearchingRemote,
-        _remoteError
-    ) { query, cat, remote, searching, err ->
-        SearchBundle(query, cat, remote, searching, err)
-    }
-
-    private val photoFlow = combine(
-        _isAnalyzingMealPhoto,
-        _mealPhotoResult,
-        configStore.hasGeminiKey
-    ) { analyzing, photoRes, hasKey ->
-        MealPhotoBundle(analyzing, photoRes, hasKey)
-    }
-
-    private val sheetBaseFlow = combine(
-        _sheetState,
-        _draftSelection,
-        _prefillCustomBarcode,
-        _selectedNutrientFocus
-    ) { sheet, draft, barcode, nutrientFocus ->
-        UiSheetBaseBundle(sheet, draft, barcode, nutrientFocus)
-    }
-
-    private val sheetAndPrefillFlow = combine(
-        sheetBaseFlow,
+    private val summaryInputsFlow = combine(
+        _selectedNutrientFocus,
         configStore.fridgePantryItems,
-        photoFlow
-    ) { base, fridge, photo ->
-        UiOverlayBundle(
-            sheet = base.sheet,
-            draft = base.draft,
-            prefillBarcode = base.prefillBarcode,
-            nutrientFocus = base.nutrientFocus,
-            fridgeItems = fridge,
-            photo = photo
-        )
+        configStore.workoutLogs
+    ) { nutrientFocus, fridge, workoutLogs ->
+        SummaryExtraInputs(nutrientFocus, fridge, workoutLogs)
     }
 
-    val uiState: StateFlow<NutritionUiState> = combine(
+    private val nutritionSummaryFlow = combine(
         dataFlow,
         extrasFlow,
-        searchFlow,
-        sheetAndPrefillFlow,
-        configStore.workoutLogs
-    ) { data, extras, search, overlay, workoutLogs ->
-        val sheet = overlay.sheet
-        val draft = overlay.draft
-        val prefillBarcode = overlay.prefillBarcode
-        val nutrientFocus = overlay.nutrientFocus
-        val fridge = overlay.fridgeItems
+        summaryInputsFlow
+    ) { data, extras, inputs ->
         val date = data.date
         val profile = data.profile
         val consumedLogs = data.logs.filter { !it.isPlanned }
@@ -328,7 +287,7 @@ class NutritionViewModel @Inject constructor(
         val foods = data.foods
         val combos = data.combos
 
-        val workoutKcalForDate = workoutLogs
+        val workoutKcalForDate = inputs.workoutLogs
             .filter { it.dateEpochDay == date.toEpochDay() }
             .sumOf { it.estimatedKcalBurned }
         val effectiveExtraKcal = extras.healthActivity.activeKcal +
@@ -349,21 +308,20 @@ class NutritionViewModel @Inject constructor(
             limit = 3,
             exclusions = extras.shoppingExclusions
         )
-        val focusSuggestions = if (nutrientFocus != null) {
+        val focusSuggestions = inputs.nutrientFocus?.let { focus ->
             MacroGapSuggester.suggestForNutrient(
-                focus = nutrientFocus,
+                focus = focus,
                 targets = targets,
                 currentTotals = totals,
                 foods = foods,
                 limit = 15,
                 exclusions = extras.shoppingExclusions
             )
-        } else {
-            emptyList()
-        }
-        val fridgeRecipes = if (fridge.isNotEmpty()) {
+        } ?: emptyList()
+
+        val fridgeRecipes = if (inputs.fridgeItems.isNotEmpty()) {
             FridgeRecipeEngine.suggestRecipesFromPantry(
-                pantryItems = fridge,
+                pantryItems = inputs.fridgeItems,
                 allFoods = foods,
                 profile = profile,
                 targets = targets,
@@ -372,59 +330,124 @@ class NutritionViewModel @Inject constructor(
         } else {
             emptyList()
         }
-        val impact = draft?.let {
-            NutritionCalculator.computeImpactPreview(
-                currentToday = totals,
-                food = it.food,
-                amountGramsOrMl = it.computedAmountGramsOrMl,
-                targets = targets
-            )
-        }
 
-        val filteredLocal = FoodSearchMatcher.filterAndRank(
-            foods = foods,
-            query = search.query,
-            selectedCategory = search.category
-        )
-
-        NutritionUiState(
+        ComputedNutritionSummary(
             selectedDate = date,
+            profile = profile,
             targets = targets,
-            logs = consumedLogs,
+            consumedLogs = consumedLogs,
             plannedLogs = plannedLogs,
             totals = totals,
             percentages = pcts,
             allFoods = foods,
             mealCombos = combos,
             macroSuggestions = suggestions,
-            selectedNutrientFocus = nutrientFocus,
+            selectedNutrientFocus = inputs.nutrientFocus,
             nutrientSuggestions = focusSuggestions,
-            shoppingItems = extras.shoppingItems,
-            shoppingExclusions = extras.shoppingExclusions,
-            shoppingDaysAhead = extras.shoppingDaysAhead,
-            fridgeItems = fridge,
-            fridgeRecipes = fridgeRecipes,
-            isRestDay = extras.isRestDay,
-            restDayCyclingActive = profile.restDayCalorieCyclingEnabled && profile.customCaloriesKcal == null,
-            healthActivity = extras.healthActivity,
-            searchQuery = search.query,
+            extras = extras,
+            fridgeItems = inputs.fridgeItems,
+            fridgeRecipes = fridgeRecipes
+        )
+    }.flowOn(Dispatchers.Default)
+
+    private val searchFlow = combine(
+        _searchQuery,
+        _selectedCategory,
+        _remoteResults,
+        _isSearchingRemote,
+        _remoteError
+    ) { query, cat, remote, searching, err ->
+        SearchBundle(query, cat, remote, searching, err)
+    }
+
+    private val filteredSearchFlow = combine(
+        searchFlow,
+        repository.observeAllFoods()
+    ) { search, foods ->
+        val filteredLocal = FoodSearchMatcher.filterAndRank(
+            foods = foods,
+            query = search.query,
             selectedCategory = search.category,
-            remoteResults = search.remote,
-            isSearchingRemote = search.searching,
-            remoteError = search.error,
-            prefillCustomBarcode = prefillBarcode,
-            sheetState = sheet,
-            draftSelection = draft,
+            maxResults = 120
+        )
+        ComputedSearchState(search = search, filteredLocalFoods = filteredLocal)
+    }.flowOn(Dispatchers.Default)
+
+    private val photoFlow = combine(
+        _isAnalyzingMealPhoto,
+        _mealPhotoResult,
+        configStore.hasGeminiKey
+    ) { analyzing, photoRes, hasKey ->
+        MealPhotoBundle(analyzing, photoRes, hasKey)
+    }
+
+    private val sheetAndPrefillFlow = combine(
+        _sheetState,
+        _draftSelection,
+        _prefillCustomBarcode,
+        photoFlow
+    ) { sheet, draft, barcode, photo ->
+        UiOverlayBundle(
+            sheet = sheet,
+            draft = draft,
+            prefillBarcode = barcode,
+            photo = photo
+        )
+    }
+
+    val uiState: StateFlow<NutritionUiState> = combine(
+        nutritionSummaryFlow,
+        filteredSearchFlow,
+        sheetAndPrefillFlow
+    ) { summary, searchState, overlay ->
+        val impact = overlay.draft?.let { draft ->
+            NutritionCalculator.computeImpactPreview(
+                currentToday = summary.totals,
+                food = draft.food,
+                amountGramsOrMl = draft.computedAmountGramsOrMl,
+                targets = summary.targets
+            )
+        }
+
+        NutritionUiState(
+            selectedDate = summary.selectedDate,
+            targets = summary.targets,
+            logs = summary.consumedLogs,
+            plannedLogs = summary.plannedLogs,
+            totals = summary.totals,
+            percentages = summary.percentages,
+            allFoods = summary.allFoods,
+            mealCombos = summary.mealCombos,
+            macroSuggestions = summary.macroSuggestions,
+            selectedNutrientFocus = summary.selectedNutrientFocus,
+            nutrientSuggestions = summary.nutrientSuggestions,
+            shoppingItems = summary.extras.shoppingItems,
+            shoppingExclusions = summary.extras.shoppingExclusions,
+            shoppingDaysAhead = summary.extras.shoppingDaysAhead,
+            fridgeItems = summary.fridgeItems,
+            fridgeRecipes = summary.fridgeRecipes,
+            isRestDay = summary.extras.isRestDay,
+            restDayCyclingActive = summary.profile.restDayCalorieCyclingEnabled &&
+                summary.profile.customCaloriesKcal == null,
+            healthActivity = summary.extras.healthActivity,
+            searchQuery = searchState.search.query,
+            selectedCategory = searchState.search.category,
+            remoteResults = searchState.search.remote,
+            isSearchingRemote = searchState.search.searching,
+            remoteError = searchState.search.error,
+            prefillCustomBarcode = overlay.prefillBarcode,
+            sheetState = overlay.sheet,
+            draftSelection = overlay.draft,
             impactPreview = impact,
             isAnalyzingMealPhoto = overlay.photo.analyzing,
             mealPhotoResult = overlay.photo.result,
             hasGeminiKey = overlay.photo.hasGeminiKey,
-            precomputedFilteredLocalFoods = filteredLocal
+            precomputedFilteredLocalFoods = searchState.filteredLocalFoods
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
+            started = SharingStarted.WhileSubscribed(30_000),
             initialValue = NutritionUiState()
         )
 
@@ -960,11 +983,33 @@ class NutritionViewModel @Inject constructor(
         val shoppingDaysAhead: Int
     )
 
-    private data class UiSheetBaseBundle(
-        val sheet: NutritionSheetState,
-        val draft: FoodDraftSelection?,
-        val prefillBarcode: String?,
-        val nutrientFocus: NutrientFocus?
+    private data class SummaryExtraInputs(
+        val nutrientFocus: NutrientFocus?,
+        val fridgeItems: List<FridgePantryItem>,
+        val workoutLogs: List<com.vitalpulse.app.domain.model.WorkoutSessionLog>
+    )
+
+    private data class ComputedNutritionSummary(
+        val selectedDate: LocalDate,
+        val profile: UserProfile,
+        val targets: DailyTargets,
+        val consumedLogs: List<FoodLogEntry>,
+        val plannedLogs: List<FoodLogEntry>,
+        val totals: NutritionTotals,
+        val percentages: DailyPercentages,
+        val allFoods: List<FoodItem>,
+        val mealCombos: List<MealCombo>,
+        val macroSuggestions: List<MacroGapSuggestion>,
+        val selectedNutrientFocus: NutrientFocus?,
+        val nutrientSuggestions: List<MacroGapSuggestion>,
+        val extras: NutritionExtrasBundle,
+        val fridgeItems: List<FridgePantryItem>,
+        val fridgeRecipes: List<FridgeRecipeSuggestion>
+    )
+
+    private data class ComputedSearchState(
+        val search: SearchBundle,
+        val filteredLocalFoods: List<FoodItem>
     )
 
     private data class MealPhotoBundle(
@@ -977,8 +1022,6 @@ class NutritionViewModel @Inject constructor(
         val sheet: NutritionSheetState,
         val draft: FoodDraftSelection?,
         val prefillBarcode: String?,
-        val nutrientFocus: NutrientFocus?,
-        val fridgeItems: List<FridgePantryItem>,
         val photo: MealPhotoBundle
     )
 

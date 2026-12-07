@@ -2,6 +2,7 @@ package com.vitalpulse.app.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import com.vitalpulse.app.data.local.VitalPulseDatabase
 import com.vitalpulse.app.data.local.dao.FoodDao
 import com.vitalpulse.app.data.local.dao.GoalDao
@@ -71,6 +72,7 @@ object AppModule {
                 VitalPulseDatabase.MIGRATION_2_3,
                 VitalPulseDatabase.MIGRATION_3_4
             )
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .build()
 
     @Provides

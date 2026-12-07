@@ -48,13 +48,71 @@ object FoodSearchMatcher {
 
     fun normalize(raw: String): String {
         if (raw.isBlank()) return ""
-        val decomposed = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
-        return diacriticsRegex.replace(decomposed, "")
-            .replace("œ", "oe")
-            .replace("æ", "ae")
-            .replace(separatorsRegex, " ")
-            .replace(whitespaceRegex, " ")
-            .trim()
+        val sb = StringBuilder(raw.length)
+        var lastWasSpace = true
+        var needsRareUnicodeFallback = false
+
+        for (i in 0 until raw.length) {
+            val ch = raw[i]
+            if (ch.code > 0x017F) {
+                needsRareUnicodeFallback = true
+                break
+            }
+            lastWasSpace = appendNormalizedLatinChar(sb, ch, lastWasSpace)
+        }
+        if (needsRareUnicodeFallback) {
+            val decomposed = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
+            return diacriticsRegex.replace(decomposed, "")
+                .replace("œ", "oe")
+                .replace("æ", "ae")
+                .replace(separatorsRegex, " ")
+                .replace(whitespaceRegex, " ")
+                .trim()
+        }
+        val len = sb.length
+        if (len > 0 && sb[len - 1] == ' ') sb.setLength(len - 1)
+        return sb.toString()
+    }
+
+    private fun appendNormalizedLatinChar(
+        sb: StringBuilder,
+        ch: Char,
+        lastWasSpace: Boolean
+    ): Boolean {
+        return when (ch) {
+            in 'a'..'z', in '0'..'9' -> { sb.append(ch); false }
+            in 'A'..'Z' -> { sb.append((ch.code + 32).toChar()); false }
+            'œ', 'Œ' -> { sb.append("oe"); false }
+            'æ', 'Æ' -> { sb.append("ae"); false }
+            'à', 'â', 'ä', 'á', 'ã', 'å', 'À', 'Â', 'Ä', 'Á', 'Ã', 'Å' -> { sb.append('a'); false }
+            'ç', 'Ç' -> { sb.append('c'); false }
+            'é', 'è', 'ê', 'ë', 'É', 'È', 'Ê', 'Ë' -> { sb.append('e'); false }
+            'î', 'ï', 'í', 'ì', 'Î', 'Ï', 'Í', 'Ì' -> { sb.append('i'); false }
+            'ñ', 'Ñ' -> { sb.append('n'); false }
+            'ô', 'ö', 'ò', 'ó', 'õ', 'ø', 'Ô', 'Ö', 'Ò', 'Ó', 'Õ', 'Ø' -> { sb.append('o'); false }
+            'ù', 'û', 'ü', 'ú', 'Ù', 'Û', 'Ü', 'Ú' -> { sb.append('u'); false }
+            'ÿ', 'ý', 'Ÿ', 'Ý' -> { sb.append('y'); false }
+            ' ', '\t', '\n', '\r', '-', '_', '\'', '.', ',', '/', '(', ')', '&' -> {
+                if (!lastWasSpace) sb.append(' ')
+                true
+            }
+            else -> {
+                val low = ch.lowercaseChar()
+                if (low.isWhitespace()) {
+                    if (!lastWasSpace) sb.append(' ')
+                    true
+                } else {
+                    sb.append(low)
+                    false
+                }
+            }
+        }
+    }
+
+    fun warmIndex(foods: List<FoodItem>) {
+        if (foods.isNotEmpty()) {
+            getOrBuildIndex(foods)
+        }
     }
 
     private fun getOrBuildIndex(foods: List<FoodItem>): List<IndexedFood> {
@@ -89,7 +147,7 @@ object FoodSearchMatcher {
         foods: List<FoodItem>,
         query: String,
         selectedCategory: FoodCategory? = null,
-        maxResults: Int = 250
+        maxResults: Int = 150
     ): List<FoodItem> {
         val normQuery = normalize(query)
         val tokens = normQuery.split(' ').filter { it.isNotBlank() }

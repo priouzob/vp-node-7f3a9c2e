@@ -130,4 +130,25 @@ class FoodSearchMatcherTest {
         assertEquals(250, summed.waterMl)
         assertEquals(105.0, summed.kcal, 0.01)
     }
+
+    @Test
+    fun `fast Latin normalizer and 15k search run swiftly with French accents and ligatures`() {
+        assertEquals("oeuf creme brulee cafe", FoodSearchMatcher.normalize("Œuf & Crème-Brûlée (Café)"))
+
+        val bigCatalog = (1..15_000).map { idx ->
+            FoodItem(
+                id = idx.toLong(),
+                name = if (idx == 7500) "Yaourt nature brassé Bio" else "Produit Alimentaire #$idx",
+                brand = if (idx % 3 == 0) "Carrefour" else "Lidl",
+                category = FoodCategory.LAITIER
+            )
+        }
+        val t0 = System.nanoTime()
+        FoodSearchMatcher.warmIndex(bigCatalog)
+        val hits = FoodSearchMatcher.filterAndRank(bigCatalog, "yaourt brasse carrefour")
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+
+        assertTrue(hits.any { it.id == 7500L })
+        assertTrue("Expected < 1500ms for cold 15k search, took ${elapsedMs}ms", elapsedMs < 1500L)
+    }
 }

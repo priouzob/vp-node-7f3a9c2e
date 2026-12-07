@@ -36,10 +36,16 @@ import com.vitalpulse.app.domain.model.WeightEntry
 import com.vitalpulse.app.widget.NoOpWidgetRefresher
 import com.vitalpulse.app.widget.WidgetRefresher
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -96,6 +102,25 @@ class VitalPulseRepository @Inject constructor(
     private val widgetRefresher: WidgetRefresher = NoOpWidgetRefresher
 ) {
     private val taskGenerationMutex = Mutex()
+    private val cacheScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+
+    private val sharedAllFoodsFlow: SharedFlow<List<FoodItem>> =
+        foodDao.observeAllFoods()
+            .onStart { seeder.ensureSeeded() }
+            .map { list ->
+                val domainList = list.map { it.toDomain() }
+                FoodSearchMatcher.warmIndex(domainList)
+                domainList
+            }
+            .flowOn(ioDispatcher)
+            .shareIn(
+                scope = cacheScope,
+                started = SharingStarted.WhileSubscribed(
+                    stopTimeoutMillis = 60_000L,
+                    replayExpirationMillis = 120_000L
+                ),
+                replay = 1
+            )
 
     fun observeProfile(): Flow<UserProfile> =
         profileDao.observeProfile()
@@ -107,10 +132,7 @@ class VitalPulseRepository @Inject constructor(
         profileDao.upsertProfile(profile.toEntity())
     }
 
-    fun observeAllFoods(): Flow<List<FoodItem>> =
-        foodDao.observeAllFoods()
-            .onStart { seeder.ensureSeeded() }
-            .map { list -> list.map { it.toDomain() } }
+    fun observeAllFoods(): Flow<List<FoodItem>> = sharedAllFoodsFlow
 
     suspend fun toggleFoodFavorite(foodId: Long, favorite: Boolean) = withContext(ioDispatcher) {
         foodDao.setFavorite(foodId, favorite)

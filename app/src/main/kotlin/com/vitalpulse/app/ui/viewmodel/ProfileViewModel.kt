@@ -24,11 +24,13 @@ import com.vitalpulse.app.domain.model.UpdateConfig
 import com.vitalpulse.app.domain.model.UserProfile
 import com.vitalpulse.app.domain.model.WeightEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -149,28 +151,21 @@ class ProfileViewModel @Inject constructor(
         UpdaterInput(cfg, rem, check, dl, syncing)
     }
 
-    private val settingsFlow = combine(
-        _isUnlockedSession,
-        _selectedPeriodDays,
-        configStore.healthActivity
-    ) { unlocked, periodDays, health ->
-        SettingsInput(unlocked, periodDays, health)
-    }
-
-    val uiState: StateFlow<ProfileUiState> = combine(
+    private val computedProfileSummaryFlow = combine(
         analyticsFlow,
-        updaterFlow,
-        settingsFlow
-    ) { analytics, updater, settings ->
+        _selectedPeriodDays,
+        configStore.healthActivity,
+        _isUnlockedSession
+    ) { analytics, periodDays, health, unlocked ->
         val todayRest = analytics.overrides.firstOrNull { it.dateEpochDay == LocalDate.now().toEpochDay() }?.isRestDay == true
         val targets = NutritionCalculator.calculateDailyTargets(
             profile = analytics.profile,
             isRestDay = todayRest,
-            extraActiveKcal = settings.healthActivity.activeKcal
+            extraActiveKcal = health.activeKcal
         )
         val summary = AnalyticsCalculator.computePeriodSummary(
             endDate = LocalDate.now(),
-            periodDays = settings.periodDays,
+            periodDays = periodDays,
             currentProfileWeightKg = analytics.profile.weightKg,
             targets = targets,
             logs = analytics.logs,
@@ -181,20 +176,28 @@ class ProfileViewModel @Inject constructor(
         ProfileUiState(
             profile = analytics.profile,
             targets = targets,
+            isUnlockedSession = unlocked,
+            weightEntries = analytics.weights,
+            selectedPeriodDays = periodDays,
+            healthActivity = health,
+            analyticsSummary = summary
+        )
+    }.flowOn(Dispatchers.Default)
+
+    val uiState: StateFlow<ProfileUiState> = combine(
+        computedProfileSummaryFlow,
+        updaterFlow
+    ) { computed, updater ->
+        computed.copy(
             updateConfig = updater.config,
             reminderSettings = updater.reminderSettings,
             checkState = updater.checkState,
             downloadState = updater.downloadState,
-            isSyncingCatalog = updater.isSyncingCatalog,
-            isUnlockedSession = settings.unlocked,
-            weightEntries = analytics.weights,
-            selectedPeriodDays = settings.periodDays,
-            healthActivity = settings.healthActivity,
-            analyticsSummary = summary
+            isSyncingCatalog = updater.isSyncingCatalog
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.WhileSubscribed(30_000),
         initialValue = ProfileUiState()
     )
 
@@ -406,12 +409,6 @@ class ProfileViewModel @Inject constructor(
         val logs: List<FoodLogEntry>,
         val tasks: List<DailyTaskInstance>,
         val overrides: List<DayOverride>
-    )
-
-    private data class SettingsInput(
-        val unlocked: Boolean,
-        val periodDays: Int,
-        val healthActivity: HealthDailyActivity
     )
 
     private data class UpdaterInput(

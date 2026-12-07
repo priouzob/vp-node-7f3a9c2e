@@ -49,11 +49,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -114,18 +117,21 @@ fun FridgeRecipesBottomSheet(
     var activeFilter by remember { mutableStateOf(FridgeFilter.ALL) }
     var editTarget by remember { mutableStateOf<QuantityEditTarget?>(null) }
 
-    // Ranked search across ALL 15,000+ foods whenever user types 2+ chars
-    val catalogMatches = remember(input, allFoods, pantryItems) {
+    // Ranked search off-main-thread across ALL 15,000+ foods whenever user types 2+ chars
+    var catalogMatches by remember { mutableStateOf<List<FoodItem>>(emptyList()) }
+    LaunchedEffect(input, allFoods, pantryItems) {
         val normInput = FoodSearchMatcher.normalize(input)
-        if (normInput.length < 2) {
+        catalogMatches = if (normInput.length < 2) {
             emptyList()
         } else {
-            FoodSearchMatcher.filterAndRank(
-                foods = allFoods,
-                query = input,
-                maxResults = 25
-            ).filter { food ->
-                pantryItems.none { it.name.equals(food.name, ignoreCase = true) }
+            withContext(Dispatchers.Default) {
+                FoodSearchMatcher.filterAndRank(
+                    foods = allFoods,
+                    query = input,
+                    maxResults = 25
+                ).filter { food ->
+                    pantryItems.none { it.name.equals(food.name, ignoreCase = true) }
+                }
             }
         }
     }

@@ -12,6 +12,10 @@ import com.vitalpulse.app.data.local.SecureUpdaterConfigStore
 import com.vitalpulse.app.updater.SmartReminderWorker
 import com.vitalpulse.app.updater.UpdateCheckWorker
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
@@ -24,6 +28,8 @@ class VitalPulseApp : Application(), Configuration.Provider {
     @Inject
     lateinit var updaterConfigStore: SecureUpdaterConfigStore
 
+    private val appInitScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -31,8 +37,10 @@ class VitalPulseApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        schedulePeriodicUpdateChecks()
-        scheduleSmartReminders()
+        appInitScope.launch {
+            schedulePeriodicUpdateChecks()
+            scheduleSmartReminders()
+        }
     }
 
     fun schedulePeriodicUpdateChecks() {

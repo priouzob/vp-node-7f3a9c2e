@@ -1,6 +1,7 @@
 package com.vitalpulse.app.data.local.seed
 
 import android.content.Context
+import com.vitalpulse.app.BuildConfig
 import com.vitalpulse.app.data.local.dao.FoodDao
 import com.vitalpulse.app.data.local.dao.GoalDao
 import com.vitalpulse.app.data.local.dao.PlannerDao
@@ -91,6 +92,13 @@ class CuratedDataSeeder @Inject constructor(
     }
 
     private suspend fun syncCuratedFoodsFromAssets() {
+        val prefs = context.getSharedPreferences("vitalpulse_seeder_meta", Context.MODE_PRIVATE)
+        val cachedVersion = prefs.getInt("seeded_version_code", -1)
+        val existingCount = foodDao.countFoods()
+        if (cachedVersion == BuildConfig.VERSION_CODE && existingCount >= 15_000) {
+            return
+        }
+
         val raw = runCatching {
             context.assets.open("foods_catalog.json").bufferedReader().use { it.readText() }
         }.getOrNull() ?: return
@@ -123,6 +131,9 @@ class CuratedDataSeeder @Inject constructor(
                 foodDao.insertFoodsIgnore(chunk)
             }
         }
+        prefs.edit()
+            .putInt("seeded_version_code", BuildConfig.VERSION_CODE)
+            .apply()
     }
 
     suspend fun upsertRemoteFoodCatalog(rawJson: String): Int = withContext(Dispatchers.IO) {

@@ -25,6 +25,7 @@ import com.vitalpulse.app.domain.model.TaskType
 import com.vitalpulse.app.domain.model.UserProfile
 import com.vitalpulse.app.domain.model.WorkoutSessionLog
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -32,6 +33,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -154,30 +157,31 @@ class SportViewModel @Inject constructor(
         }
         val safeDay = selectedDay.coerceIn(1, patchedPlan.daysPerWeek.coerceAtLeast(1))
         CoachCoreBundle(profile, targets, cfg, patchedPlan, safeDay)
-    }
+    }.flowOn(Dispatchers.Default)
 
-    private val liveSessionFlow = combine(
-        _customLiveSession,
-        _liveProgress,
-        _restTimer,
-        configStore.workoutLogs
-    ) { customLive, progress, timer, logs ->
-        LiveBundle(customLive, progress, timer, logs)
-    }
-
-    val uiState: StateFlow<SportUiState> = combine(coachCoreFlow, liveSessionFlow) { core, live ->
-        val defaultSession = core.plan.sessions.firstOrNull { it.dayNumber == core.selectedDay }
-            ?: core.plan.sessions.firstOrNull()
-        val effectiveLive = live.customLive ?: defaultSession
-
+    private val weeklyWorkoutLogsFlow = configStore.workoutLogs.map { logs ->
         val weekFields = WeekFields.of(Locale.FRANCE)
         val today = LocalDate.now()
         val curWeek = today.get(weekFields.weekOfWeekBasedYear())
         val curYear = today.get(weekFields.weekBasedYear())
-        val weekLogs = live.logs.filter { log ->
+        val weekLogs = logs.filter { log ->
             val d = LocalDate.ofEpochDay(log.dateEpochDay)
             d.get(weekFields.weekOfWeekBasedYear()) == curWeek && d.get(weekFields.weekBasedYear()) == curYear
         }
+        Triple(logs, weekLogs.size, weekLogs.sumOf { it.estimatedKcalBurned } to weekLogs.sumOf { it.durationMinutes })
+    }.flowOn(Dispatchers.Default)
+
+    val uiState: StateFlow<SportUiState> = combine(
+        coachCoreFlow,
+        _customLiveSession,
+        _liveProgress,
+        _restTimer,
+        weeklyWorkoutLogsFlow
+    ) { core, customLive, progress, timer, logsTriple ->
+        val defaultSession = core.plan.sessions.firstOrNull { it.dayNumber == core.selectedDay }
+            ?: core.plan.sessions.firstOrNull()
+        val effectiveLive = customLive ?: defaultSession
+        val (logs, weeklyCount, weeklyKcalAndMin) = logsTriple
 
         SportUiState(
             profile = core.profile,
@@ -186,18 +190,19 @@ class SportViewModel @Inject constructor(
             workoutPlan = core.plan,
             selectedDayNumber = core.selectedDay,
             activeSession = effectiveLive,
-            liveProgress = live.progress,
-            restTimer = live.timer,
-            workoutLogs = live.logs,
-            weeklyWorkoutsCount = weekLogs.size,
-            weeklyKcalBurned = weekLogs.sumOf { it.estimatedKcalBurned },
-            weeklyMinutesTrained = weekLogs.sumOf { it.durationMinutes }
+            liveProgress = progress,
+            restTimer = timer,
+            workoutLogs = logs,
+            weeklyWorkoutsCount = weeklyCount,
+            weeklyKcalBurned = weeklyKcalAndMin.first,
+            weeklyMinutesTrained = weeklyKcalAndMin.second
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = SportUiState()
-    )
+    }.flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(30_000),
+            initialValue = SportUiState()
+        )
 
     fun onAction(action: SportAction) {
         when (action) {
@@ -479,12 +484,5 @@ class SportViewModel @Inject constructor(
         val cfg: SportCoachConfig,
         val plan: GeneratedWorkoutPlan,
         val selectedDay: Int
-    )
-
-    private data class LiveBundle(
-        val customLive: GeneratedWorkoutSession?,
-        val progress: Map<String, LiveExerciseProgress>,
-        val timer: SportRestTimerState,
-        val logs: List<WorkoutSessionLog>
     )
 }

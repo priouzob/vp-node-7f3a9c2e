@@ -1117,14 +1117,18 @@ private fun FoodPickerAndPortionSheet(
                     }
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item(key = "all") {
+                        item(key = "all", contentType = "cat_chip") {
                             FilterChip(
                                 selected = state.selectedCategory == null,
                                 onClick = { onAction(NutritionAction.SelectCategory(null)) },
                                 label = { Text("Tout") }
                             )
                         }
-                        items(FoodCategory.entries, key = { it.name }) { cat ->
+                        items(
+                            items = FoodCategory.entries,
+                            key = { it.name },
+                            contentType = { "cat_chip" }
+                        ) { cat ->
                             FilterChip(
                                 selected = state.selectedCategory == cat,
                                 onClick = { onAction(NutritionAction.SelectCategory(cat)) },
@@ -1133,9 +1137,7 @@ private fun FoodPickerAndPortionSheet(
                         }
                     }
 
-                    val filteredLocal = remember(state.allFoods, state.searchQuery, state.selectedCategory) {
-                        state.filteredLocalFoods
-                    }
+                    val filteredLocal = state.filteredLocalFoods
 
                     Text(
                         text = "${state.allFoods.size} produits enregistrés (${filteredLocal.size} affichés)",
@@ -1151,7 +1153,7 @@ private fun FoodPickerAndPortionSheet(
                         contentPadding = PaddingValues(bottom = 20.dp)
                     ) {
                         if (state.remoteResults.isNotEmpty()) {
-                            item(key = "remote_hdr") {
+                            item(key = "remote_hdr", contentType = "header") {
                                 Text(
                                     text = "Résultats en ligne OpenFoodFacts",
                                     style = MaterialTheme.typography.labelLarge,
@@ -1159,7 +1161,11 @@ private fun FoodPickerAndPortionSheet(
                                     modifier = Modifier.padding(vertical = 4.dp)
                                 )
                             }
-                            items(state.remoteResults, key = { "off_${it.externalKey ?: it.name}_${it.brand}" }) { food ->
+                            items(
+                                items = state.remoteResults,
+                                key = { "off_${it.externalKey ?: it.name}_${it.brand}" },
+                                contentType = { "food_row" }
+                            ) { food ->
                                 FoodResultRow(
                                     food = food,
                                     onSelect = { onAction(NutritionAction.SelectFoodForDraft(food, defaultSlot)) },
@@ -1168,7 +1174,11 @@ private fun FoodPickerAndPortionSheet(
                             }
                         }
 
-                        items(filteredLocal, key = { "loc_${it.id}" }) { food ->
+                        items(
+                            items = filteredLocal,
+                            key = { it.id },
+                            contentType = { "food_row" }
+                        ) { food ->
                             FoodResultRow(
                                 food = food,
                                 onSelect = { onAction(NutritionAction.SelectFoodForDraft(food, defaultSlot)) },

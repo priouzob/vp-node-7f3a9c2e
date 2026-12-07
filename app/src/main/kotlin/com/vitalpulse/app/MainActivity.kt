@@ -10,7 +10,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -64,7 +63,6 @@ import androidx.compose.material.icons.rounded.Restaurant
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vitalpulse.app.domain.model.UpdateCheckState
-import com.vitalpulse.app.domain.model.MealSlot
 import com.vitalpulse.app.ui.screens.GoalsScreen
 import com.vitalpulse.app.ui.screens.NutritionScreen
 import com.vitalpulse.app.ui.screens.OnboardingScreen
@@ -75,7 +73,6 @@ import com.vitalpulse.app.ui.screens.SportScreen
 import com.vitalpulse.app.ui.screens.TodayScreen
 import com.vitalpulse.app.ui.theme.VitalPulseTheme
 import com.vitalpulse.app.ui.viewmodel.GoalsViewModel
-import com.vitalpulse.app.ui.viewmodel.NutritionAction
 import com.vitalpulse.app.ui.viewmodel.NutritionViewModel
 import com.vitalpulse.app.ui.viewmodel.PlannerViewModel
 import com.vitalpulse.app.ui.viewmodel.ProfileAction
@@ -163,12 +160,9 @@ private fun VitalMainShell(
         mutableIntStateOf(if (initialTab == VitalTab.PROFIL) 2 else 0)
     }
     var shortcutActionHandled by rememberSaveable { mutableStateOf(false) }
+    var pendingBarcodeLaunch by rememberSaveable { mutableStateOf(false) }
 
     val todayViewModel: TodayViewModel = hiltViewModel()
-    val nutritionViewModel: NutritionViewModel = hiltViewModel()
-    val sportViewModel: SportViewModel = hiltViewModel()
-    val plannerViewModel: PlannerViewModel = hiltViewModel()
-    val goalsViewModel: GoalsViewModel = hiltViewModel()
     val haptics = LocalHapticFeedback.current
 
     LaunchedEffect(initialAction) {
@@ -178,7 +172,7 @@ private fun VitalMainShell(
                 "add_water_250" -> todayViewModel.onAction(TodayAction.AddWater(250))
                 "scan_barcode" -> {
                     currentTab = VitalTab.NUTRITION
-                    nutritionViewModel.onAction(NutritionAction.OpenBarcodeScanner(MealSlot.DEJEUNER))
+                    pendingBarcodeLaunch = true
                 }
             }
         }
@@ -295,8 +289,7 @@ private fun VitalMainShell(
             AnimatedContent(
                 targetState = currentTab,
                 transitionSpec = {
-                    (fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 28 })
-                        .togetherWith(fadeOut(tween(150)))
+                    fadeIn(tween(95)).togetherWith(fadeOut(tween(70)))
                 },
                 label = "mainTabTransition"
             ) { tab ->
@@ -309,10 +302,26 @@ private fun VitalMainShell(
                             currentTab = VitalTab.PROFIL
                         }
                     )
-                    VitalTab.NUTRITION -> NutritionScreen(viewModel = nutritionViewModel)
-                    VitalTab.SPORT -> SportScreen(viewModel = sportViewModel)
-                    VitalTab.PLANNING -> PlannerScreen(viewModel = plannerViewModel)
-                    VitalTab.OBJECTIFS -> GoalsScreen(viewModel = goalsViewModel)
+                    VitalTab.NUTRITION -> {
+                        val nutritionViewModel: NutritionViewModel = hiltViewModel()
+                        NutritionScreen(
+                            viewModel = nutritionViewModel,
+                            launchBarcodeOnOpen = pendingBarcodeLaunch,
+                            onBarcodeHandled = { pendingBarcodeLaunch = false }
+                        )
+                    }
+                    VitalTab.SPORT -> {
+                        val sportViewModel: SportViewModel = hiltViewModel()
+                        SportScreen(viewModel = sportViewModel)
+                    }
+                    VitalTab.PLANNING -> {
+                        val plannerViewModel: PlannerViewModel = hiltViewModel()
+                        PlannerScreen(viewModel = plannerViewModel)
+                    }
+                    VitalTab.OBJECTIFS -> {
+                        val goalsViewModel: GoalsViewModel = hiltViewModel()
+                        GoalsScreen(viewModel = goalsViewModel)
+                    }
                     VitalTab.PROFIL -> ProfileScreen(
                         viewModel = profileViewModel,
                         initialTab = profileInitialSubTab

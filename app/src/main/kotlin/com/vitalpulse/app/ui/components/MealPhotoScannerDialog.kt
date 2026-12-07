@@ -608,9 +608,12 @@ private fun MealDetectionReviewBody(
     onConfirmAddAll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val extraMatches = remember(extraSearchQuery, allFoods) {
-        if (extraSearchQuery.trim().length >= 2) {
-            FoodSearchMatcher.filterAndRank(allFoods, extraSearchQuery, maxResults = 6)
+    var extraMatches by remember { mutableStateOf<List<FoodItem>>(emptyList()) }
+    LaunchedEffect(extraSearchQuery, allFoods) {
+        extraMatches = if (extraSearchQuery.trim().length >= 2) {
+            withContext(Dispatchers.Default) {
+                FoodSearchMatcher.filterAndRank(allFoods, extraSearchQuery, maxResults = 6)
+            }
         } else {
             emptyList()
         }
@@ -937,12 +940,15 @@ private fun SwapDetectedFoodDialog(
     onDismiss: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
-    val list = remember(query, currentItem, allFoods) {
-        if (query.trim().length >= 2) {
-            FoodSearchMatcher.filterAndRank(allFoods, query, maxResults = 12)
-        } else {
-            currentItem.alternativeMatches.ifEmpty {
-                FoodSearchMatcher.filterAndRank(allFoods, currentItem.detectedLabelFr, maxResults = 10)
+    var list by remember(currentItem) { mutableStateOf(currentItem.alternativeMatches) }
+    LaunchedEffect(query, currentItem, allFoods) {
+        list = withContext(Dispatchers.Default) {
+            if (query.trim().length >= 2) {
+                FoodSearchMatcher.filterAndRank(allFoods, query, maxResults = 12)
+            } else {
+                currentItem.alternativeMatches.ifEmpty {
+                    FoodSearchMatcher.filterAndRank(allFoods, currentItem.detectedLabelFr, maxResults = 10)
+                }
             }
         }
     }
