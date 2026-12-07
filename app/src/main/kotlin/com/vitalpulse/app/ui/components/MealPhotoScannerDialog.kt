@@ -109,12 +109,24 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.vitalpulse.app.data.vision.MealPhotoAnalysisResult
 import com.vitalpulse.app.domain.calculator.DetectedMealItem
 import com.vitalpulse.app.domain.calculator.FoodSearchMatcher
+import com.vitalpulse.app.domain.calculator.MealPhotoFoodMatcher
 import com.vitalpulse.app.domain.calculator.NumberFormatters
 import com.vitalpulse.app.domain.calculator.NutritionCalculator
+import com.vitalpulse.app.domain.calculator.PlateNutritionSummary
+import com.vitalpulse.app.domain.model.DailyTargets
+import com.vitalpulse.app.domain.model.FoodCategory
 import com.vitalpulse.app.domain.model.FoodItem
+import com.vitalpulse.app.domain.model.FoodSource
 import com.vitalpulse.app.domain.model.MealSlot
+import com.vitalpulse.app.domain.model.NutritionPer100
+import com.vitalpulse.app.domain.model.NutritionTotals
+import com.vitalpulse.app.domain.model.UserProfile
+import com.vitalpulse.app.ui.theme.CarbsViolet
+import com.vitalpulse.app.ui.theme.FatsAmber
+import com.vitalpulse.app.ui.theme.MicroTeal
 import com.vitalpulse.app.ui.theme.ProteinEmerald
 import com.vitalpulse.app.ui.theme.PulseOrange
+import com.vitalpulse.app.ui.theme.WaterCyan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -126,6 +138,7 @@ import kotlin.math.roundToInt
 fun MealPhotoScannerDialog(
     defaultSlot: MealSlot,
     allFoods: List<FoodItem>,
+    targets: DailyTargets = NutritionCalculator.calculateDailyTargets(UserProfile()),
     isAnalyzing: Boolean,
     analysisResult: MealPhotoAnalysisResult?,
     hasGeminiKey: Boolean,
@@ -218,8 +231,8 @@ fun MealPhotoScannerDialog(
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            text = if (hasGeminiKey) "Boost Vision IA actif + ML Kit local"
-                            else "Détection multi-zones sur l'appareil (100 % hors ligne)",
+                            text = if (hasGeminiKey) "Boost Vision IA · Macros & Micronutriments"
+                            else "IA locale 2 024 plats + ML Kit (100 % hors ligne)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -281,6 +294,7 @@ fun MealPhotoScannerDialog(
                         analysisResult = analysisResult,
                         editableItems = editableItems,
                         allFoods = allFoods,
+                        targets = targets,
                         selectedSlot = selectedSlot,
                         extraSearchQuery = extraSearchQuery,
                         onExtraSearchChange = { extraSearchQuery = it },
@@ -595,6 +609,7 @@ private fun MealDetectionReviewBody(
     analysisResult: MealPhotoAnalysisResult?,
     editableItems: List<DetectedMealItem>,
     allFoods: List<FoodItem>,
+    targets: DailyTargets,
     selectedSlot: MealSlot,
     extraSearchQuery: String,
     onExtraSearchChange: (String) -> Unit,
@@ -619,11 +634,9 @@ private fun MealDetectionReviewBody(
         }
     }
 
-    val selectedCount = editableItems.count { it.isSelected }
-    val selectedTotalKcal = editableItems
-        .filter { it.isSelected }
-        .sumOf { NutritionCalculator.computeFoodNutrition(it.matchedFood, it.estimatedAmountGramsOrMl).kcal }
-        .roundToInt()
+    val summary = MealPhotoFoodMatcher.computePlateNutritionSummary(editableItems, targets)
+    val selectedCount = summary.selectedCount
+    val selectedTotalKcal = summary.totals.kcal.roundToInt()
 
     Column(
         modifier = modifier
@@ -653,14 +666,23 @@ private fun MealDetectionReviewBody(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = when {
-                            isAnalyzing -> "Analyse de l'assiette..."
+                            isAnalyzing -> "Analyse nutritionnelle de l'assiette..."
                             analysisResult?.usedAiVision == true -> "Vision IA · ${editableItems.size} aliment(s)"
+                            analysisResult?.usedNeuralFoodModel == true -> "IA 2 024 plats · ${editableItems.size} aliment(s)"
                             else -> "Détection locale · ${editableItems.size} aliment(s)"
                         },
                         style = MaterialTheme.typography.titleSmall,
                         color = if (analysisResult?.usedAiVision == true) ProteinEmerald else PulseOrange
                     )
-                    if (analysisResult != null && analysisResult.rawLabelsDebug.isNotEmpty()) {
+                    if (!analysisResult?.dishSummary.isNullOrBlank()) {
+                        Text(
+                            text = analysisResult?.dishSummary.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (analysisResult != null && analysisResult.rawLabelsDebug.isNotEmpty()) {
                         Text(
                             text = "Indices : ${analysisResult.rawLabelsDebug.take(4).joinToString(", ")}",
                             style = MaterialTheme.typography.labelSmall,
@@ -701,7 +723,7 @@ private fun MealDetectionReviewBody(
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator(color = PulseOrange)
                     Text(
-                        text = "Identification des aliments et calcul des portions...",
+                        text = "Calcul des portions, macronutriments et micronutriments...",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -715,6 +737,12 @@ private fun MealDetectionReviewBody(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 8.dp)
             ) {
+                if (selectedCount > 0) {
+                    item(key = "plate_nutrition_recap") {
+                        PlateNutritionRecapCard(summary = summary)
+                    }
+                }
+
                 if (editableItems.isEmpty()) {
                     item(key = "empty_detection") {
                         Surface(
@@ -731,7 +759,7 @@ private fun MealDetectionReviewBody(
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 Text(
-                                    text = "Vous pouvez ajouter les aliments ci-dessous par recherche rapide ou activer le Boost IA gratuit (Gemini).",
+                                    text = "Ajoutez les aliments ci-dessous par recherche rapide ou activez le Boost IA gratuit (Gemini) pour une analyse complète macros + micronutriments.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -748,6 +776,10 @@ private fun MealDetectionReviewBody(
                         onUpdateAmount = { grams -> onUpdateAmount(idx, grams) },
                         onSwapClick = { onRequestSwap(item) }
                     )
+                }
+
+                item(key = "quick_boost_add") {
+                    QuickPlateBoostRow(allFoods = allFoods, onAddFood = onAddExtraFood)
                 }
 
                 item(key = "add_extra_food") {
@@ -870,7 +902,10 @@ private fun DetectedMealItemCard(
                         text = buildString {
                             if (item.zoneLabel.isNotBlank()) append("${item.zoneLabel} · ")
                             append("Détecté : ${item.detectedLabelFr}")
-                            if (item.matchedFood.brand.isNotBlank()) append(" · ${item.matchedFood.brand}")
+                            if (item.preparationNote.isNotBlank()) append(" (${item.preparationNote})")
+                            if (item.matchedFood.brand.isNotBlank() && item.preparationNote.isBlank()) {
+                                append(" · ${item.matchedFood.brand}")
+                            }
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -884,6 +919,16 @@ private fun DetectedMealItemCard(
                         color = PulseOrange,
                         fontWeight = FontWeight.SemiBold
                     )
+                    val microLine = buildItemMicroSummary(computed)
+                    if (microLine.isNotBlank()) {
+                        Text(
+                            text = microLine,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MicroTeal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 TextButton(
                     onClick = onSwapClick,
@@ -1011,7 +1056,7 @@ private fun GeminiVisionKeyDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "L'analyse locale ML Kit fonctionne déjà sans clé. Pour une détection détaillée avec estimation des grammes sur assiettes complexes, vous pouvez saisir votre clé gratuite Google AI Studio (Gemini Flash), stockée chiffrée uniquement sur votre téléphone.",
+                    text = "L'IA embarquée (2 024 plats + ML Kit) fonctionne déjà 100 % hors ligne. Pour une estimation ultra-précise des plats composés, sauces cachées et micronutriments, saisissez votre clé gratuite Google AI Studio (Gemini Flash), stockée chiffrée uniquement sur votre téléphone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1034,6 +1079,297 @@ private fun GeminiVisionKeyDialog(
             TextButton(onClick = onDismiss) { Text("Annuler") }
         }
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlateNutritionRecapCard(summary: PlateNutritionSummary) {
+    val t = summary.totals
+    val p = summary.percentages
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, PulseOrange.copy(alpha = 0.28f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Bilan complet de l'assiette",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = PulseOrange.copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = "${t.kcal.roundToInt()} kcal (${p.kcalPct.roundToInt()} %)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = PulseOrange,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PlateMacroPill(
+                    label = "Protéines",
+                    valueText = "${NumberFormatters.formatClean(t.proteinG)} g",
+                    pct = p.proteinPct.roundToInt(),
+                    accent = ProteinEmerald,
+                    modifier = Modifier.weight(1f)
+                )
+                PlateMacroPill(
+                    label = "Glucides",
+                    valueText = "${NumberFormatters.formatClean(t.carbsG)} g",
+                    pct = p.carbsPct.roundToInt(),
+                    accent = CarbsViolet,
+                    modifier = Modifier.weight(1f)
+                )
+                PlateMacroPill(
+                    label = "Lipides",
+                    valueText = "${NumberFormatters.formatClean(t.fatsG)} g",
+                    pct = p.fatsPct.roundToInt(),
+                    accent = FatsAmber,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Fibres ${NumberFormatters.formatClean(t.fiberG)} g (${p.fiberPct.roundToInt()} %)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text("·", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = "Sucres ${NumberFormatters.formatClean(t.sugarsG)} g",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text("·", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = "Saturés ${NumberFormatters.formatClean(t.saturatedFatsG)} g",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text("·", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = "Sel ${NumberFormatters.formatClean(t.saltG)} g",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Text(
+                text = "Micronutriments clés (% objectif jour)",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PlateMicroTile("Calcium", "${t.calciumMg.roundToInt()} mg", p.calciumPct.roundToInt(), Modifier.weight(1f))
+                PlateMicroTile("Fer", "${NumberFormatters.formatClean(t.ironMg)} mg", p.ironPct.roundToInt(), Modifier.weight(1f))
+                PlateMicroTile("Vit. C", "${t.vitaminCMg.roundToInt()} mg", p.vitaminCPct.roundToInt(), Modifier.weight(1f))
+                PlateMicroTile("Potass.", "${t.potassiumMg.roundToInt()} mg", p.potassiumPct.roundToInt(), Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlateMacroPill(
+    label: String,
+    valueText: String,
+    pct: Int,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = accent.copy(alpha = 0.11f),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1)
+            Text(valueText, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text("$pct % AJR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun PlateMicroTile(
+    label: String,
+    valueText: String,
+    pct: Int,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MicroTeal.copy(alpha = 0.09f),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MicroTeal, maxLines = 1)
+            Text(valueText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text("$pct %", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickPlateBoostRow(
+    allFoods: List<FoodItem>,
+    onAddFood: (FoodItem) -> Unit
+) {
+    val boosts = listOf(
+        Triple("Huile d'olive (10 g)", "huile d olive", 10.0),
+        Triple("Beurre (10 g)", "beurre", 10.0),
+        Triple("Pain / Baguette (45 g)", "baguette", 45.0),
+        Triple("Eau (250 ml)", "eau", 250.0)
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = "Ajouts rapides (cuisson / accompagnement)",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            boosts.forEach { (chipLabel, query, gramsOrMl) ->
+                val isWater = query == "eau"
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = (if (isWater) WaterCyan else PulseOrange).copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, (if (isWater) WaterCyan else PulseOrange).copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .clickable {
+                            val food = resolveQuickBoostFood(allFoods, query, chipLabel, gramsOrMl, isWater)
+                            onAddFood(food)
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = if (isWater) WaterCyan else PulseOrange,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = chipLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun resolveQuickBoostFood(
+    allFoods: List<FoodItem>,
+    query: String,
+    chipLabel: String,
+    defaultGramsOrMl: Double,
+    isWater: Boolean
+): FoodItem {
+    val hit = FoodSearchMatcher.filterAndRank(allFoods, query, maxResults = 3).firstOrNull()
+    if (hit != null) {
+        return hit.copy(defaultServingAmount = defaultGramsOrMl)
+    }
+    return when (query) {
+        "huile d olive" -> FoodItem(
+            externalKey = "quick_olive_oil",
+            name = "Huile d'olive vierge",
+            brand = "Cuisson / Assaisonnement",
+            category = FoodCategory.LIPIDE_OLEAGINEUX,
+            defaultServingName = "1 c.à.s (10 g)",
+            defaultServingAmount = 10.0,
+            per100 = NutritionPer100(kcal = 884.0, fatsG = 100.0, saturatedFatsG = 14.0),
+            source = FoodSource.CUSTOM
+        )
+        "beurre" -> FoodItem(
+            externalKey = "quick_butter",
+            name = "Beurre doux",
+            brand = "Cuisson / Tartine",
+            category = FoodCategory.LIPIDE_OLEAGINEUX,
+            defaultServingName = "1 noisette (10 g)",
+            defaultServingAmount = 10.0,
+            per100 = NutritionPer100(kcal = 717.0, fatsG = 81.0, saturatedFatsG = 51.0, calciumMg = 24.0),
+            source = FoodSource.CUSTOM
+        )
+        "baguette" -> FoodItem(
+            externalKey = "quick_bread",
+            name = "Pain baguette",
+            brand = "Accompagnement",
+            category = FoodCategory.FECULENT,
+            defaultServingName = "1 morceau (45 g)",
+            defaultServingAmount = 45.0,
+            per100 = NutritionPer100(kcal = 274.0, proteinG = 9.0, carbsG = 56.0, fiberG = 3.2, saltG = 1.4, potassiumMg = 140.0),
+            source = FoodSource.CUSTOM
+        )
+        else -> FoodItem(
+            externalKey = "quick_water",
+            name = "Eau du robinet",
+            category = FoodCategory.BOISSON,
+            isLiquid = true,
+            defaultServingName = "1 verre (250 ml)",
+            defaultServingAmount = 250.0,
+            hydrationContributionFactor = if (isWater) 1.0 else 0.0,
+            per100 = NutritionPer100(calciumMg = 8.0),
+            source = FoodSource.CUSTOM
+        )
+    }.let {
+        if (it.name.isBlank()) it.copy(name = chipLabel, defaultServingAmount = defaultGramsOrMl) else it
+    }
+}
+
+private fun buildItemMicroSummary(computed: NutritionTotals): String {
+    val parts = buildList {
+        if (computed.fiberG >= 0.3) add("Fibres ${NumberFormatters.formatClean(computed.fiberG)}g")
+        if (computed.calciumMg >= 5.0) add("Ca ${computed.calciumMg.roundToInt()}mg")
+        if (computed.ironMg >= 0.15) add("Fe ${NumberFormatters.formatClean(computed.ironMg)}mg")
+        if (computed.vitaminCMg >= 1.5) add("Vit C ${computed.vitaminCMg.roundToInt()}mg")
+        if (computed.potassiumMg >= 25.0) add("K ${computed.potassiumMg.roundToInt()}mg")
+    }
+    return parts.joinToString(" · ")
 }
 
 private fun decodeUriBitmap(context: Context, uri: Uri): Bitmap? = runCatching {

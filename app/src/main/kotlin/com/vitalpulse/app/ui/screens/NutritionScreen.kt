@@ -757,6 +757,7 @@ fun NutritionScreenContent(
                     MealPhotoScannerDialog(
                         defaultSlot = sheet.defaultMealSlot,
                         allFoods = state.allFoods,
+                        targets = state.targets,
                         isAnalyzing = state.isAnalyzingMealPhoto,
                         analysisResult = state.mealPhotoResult,
                         hasGeminiKey = state.hasGeminiKey,

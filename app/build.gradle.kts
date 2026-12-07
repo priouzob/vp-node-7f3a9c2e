@@ -70,6 +70,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -124,6 +127,10 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+
+    androidResources {
+        noCompress += "tflite"
     }
 }
 
@@ -183,6 +190,7 @@ dependencies {
     implementation(libs.mlkit.image.labeling)
     implementation(libs.mlkit.vision.detection)
     implementation(libs.mlkit.text.recognition)
+    implementation(libs.litert)
     implementation(libs.androidx.health.connect)
     implementation(libs.guava.android)
 

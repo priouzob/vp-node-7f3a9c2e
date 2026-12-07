@@ -22,6 +22,7 @@ mlkitBarcode = "17.3.0"
 mlkitImageLabeling = "17.0.9"
 mlkitObjectDetection = "17.0.2"
 mlkitText = "16.0.1"
+litert = "1.4.1"
 healthConnect = "1.1.0-beta01"
 guava = "33.3.1-android"
 biometric = "1.1.0"
@@ -78,6 +79,7 @@ mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning"
 mlkit-image-labeling = { group = "com.google.mlkit", name = "image-labeling", version.ref = "mlkitImageLabeling" }
 mlkit-vision-detection = { group = "com.google.mlkit", name = "object-detection", version.ref = "mlkitObjectDetection" }
 mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitText" }
+litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
 androidx-health-connect = { group = "androidx.health.connect", name = "connect-client", version.ref = "healthConnect" }
 guava-android = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 

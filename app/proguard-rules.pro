@@ -7,8 +7,12 @@
     public <init>();
 }
 
-# CameraX / ML Kit / Health Connect
+# CameraX / ML Kit / LiteRT / Health Connect
 -dontwarn com.google.mlkit.**
+-dontwarn org.tensorflow.lite.**
+-dontwarn com.google.ai.edge.litert.**
+-keep class org.tensorflow.lite.** { *; }
+-keep class com.google.ai.edge.litert.** { *; }
 -dontwarn androidx.camera.**
 -dontwarn androidx.health.connect.**
 
