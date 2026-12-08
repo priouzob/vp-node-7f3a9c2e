@@ -119,6 +119,7 @@ import com.vitalpulse.app.ui.theme.PulseOrange
 import com.vitalpulse.app.ui.theme.VitalPulseTheme
 import com.vitalpulse.app.ui.theme.WaterCyan
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -787,11 +788,22 @@ fun StepsQuickCard(
     onSetSteps: (Long) -> Unit,
     onSyncOrConnectHealth: () -> Unit,
     modifier: Modifier = Modifier,
-    stepGoal: Long = 10_000L
+    stepGoal: Long = 10_000L,
+    selectedDate: LocalDate = LocalDate.now()
 ) {
     val haptics = LocalHapticFeedback.current
     var showManualDialog by remember { mutableStateOf(false) }
-    val steps = healthActivity.steps.coerceAtLeast(0L)
+    val today = LocalDate.now()
+    val isFutureDate = selectedDate.isAfter(today)
+    val steps = if (isFutureDate) 0L else healthActivity.steps.coerceAtLeast(0L)
+    val activeKcal = if (isFutureDate) 0 else healthActivity.activeKcal.coerceAtLeast(0)
+    val dateFmt = remember { DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH) }
+    val cardTitle = when {
+        selectedDate == today -> "Pas du jour"
+        selectedDate == today.minusDays(1) -> "Pas d'hier"
+        isFutureDate -> "Pas à venir (${selectedDate.format(dateFmt)})"
+        else -> "Pas du ${selectedDate.format(dateFmt)}"
+    }
     val safeGoal = stepGoal.coerceAtLeast(1L)
     val pct = (steps * 100.0 / safeGoal)
     val fraction = (steps.toFloat() / safeGoal.toFloat()).coerceIn(0f, 1f)
@@ -836,7 +848,7 @@ fun StepsQuickCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "Pas du jour",
+                        text = cardTitle,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -847,35 +859,37 @@ fun StepsQuickCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "~$estKm km · +${healthActivity.activeKcal} kcal actives",
+                        text = "~$estKm km · +$activeKcal kcal actives",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onSyncOrConnectHealth,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Sync,
-                        contentDescription = if (healthActivity.permissionsGranted) {
-                            "Synchroniser Health Connect"
-                        } else {
-                            "Connecter Health Connect"
-                        },
-                        tint = if (healthActivity.permissionsGranted) ProteinEmerald else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(
-                    onClick = { showManualDialog = true },
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = "Saisir mes pas"
-                    )
+            if (!isFutureDate) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onSyncOrConnectHealth,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = if (healthActivity.permissionsGranted) {
+                                "Synchroniser Health Connect"
+                            } else {
+                                "Connecter Health Connect"
+                            },
+                            tint = if (healthActivity.permissionsGranted) ProteinEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = { showManualDialog = true },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Saisir mes pas"
+                        )
+                    }
                 }
             }
         }
@@ -896,51 +910,82 @@ fun StepsQuickCard(
             )
         }
         Spacer(modifier = Modifier.height(12.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (steps > 0L) {
+        if (isFutureDate) {
+            Text(
+                text = "Journée à venir — compteur à 0 pas, aucun report des jours précédents",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (steps > 0L) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onAdjustSteps(-500L)
+                            }
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "-500",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                listOf(
+                    1_000L to "+1 000",
+                    2_500L to "+2 500",
+                    5_000L to "+5 000"
+                ).forEach { (delta, label) ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ProteinEmerald.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, ProteinEmerald.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onAdjustSteps(delta)
+                            }
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ProteinEmerald,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, ProteinEmerald.copy(alpha = 0.4f)),
                     modifier = Modifier
                         .height(40.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onAdjustSteps(-500L)
-                        }
+                        .clickable { showManualDialog = true }
                 ) {
-                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = ProteinEmerald, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "-500",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-            listOf(
-                1_000L to "+1 000",
-                2_500L to "+2 500",
-                5_000L to "+5 000"
-            ).forEach { (delta, label) ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = ProteinEmerald.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, ProteinEmerald.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onAdjustSteps(delta)
-                        }
-                ) {
-                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = label,
+                            text = "Saisir",
                             style = MaterialTheme.typography.labelMedium,
                             color = ProteinEmerald,
                             fontWeight = FontWeight.SemiBold
@@ -948,45 +993,23 @@ fun StepsQuickCard(
                     }
                 }
             }
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, ProteinEmerald.copy(alpha = 0.4f)),
-                modifier = Modifier
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { showManualDialog = true }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = ProteinEmerald, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Saisir",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ProteinEmerald,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = when {
+                    healthActivity.permissionsGranted -> "Synchronisé jour par jour avec Health Connect"
+                    healthActivity.sdkAvailable -> "Touchez ↻ pour connecter Health Connect ou ajoutez vos pas ici"
+                    else -> "Ajout rapide ou manuel (~40 kcal actives / 1 000 pas)"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = when {
-                healthActivity.permissionsGranted -> "Synchronisé automatiquement avec Health Connect"
-                healthActivity.sdkAvailable -> "Touchez ↻ pour connecter Health Connect ou ajoutez vos pas ici"
-                else -> "Ajout rapide ou manuel (~40 kcal actives / 1 000 pas)"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 
-    if (showManualDialog) {
+    if (showManualDialog && !isFutureDate) {
         ManualStepsDialog(
             initialSteps = steps,
+            titleLabel = cardTitle,
             onDismiss = { showManualDialog = false },
             onConfirm = { newSteps ->
                 onSetSteps(newSteps)
@@ -999,6 +1022,7 @@ fun StepsQuickCard(
 @Composable
 private fun ManualStepsDialog(
     initialSteps: Long,
+    titleLabel: String,
     onDismiss: () -> Unit,
     onConfirm: (Long) -> Unit
 ) {
@@ -1009,11 +1033,11 @@ private fun ManualStepsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pas du jour") },
+        title = { Text(titleLabel) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Indiquez votre total de pas aujourd'hui :",
+                    text = "Indiquez votre total de pas pour cette journée :",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

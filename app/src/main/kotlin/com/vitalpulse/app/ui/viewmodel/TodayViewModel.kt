@@ -109,6 +109,7 @@ sealed interface TodayAction {
     data class AdjustSteps(val deltaSteps: Long) : TodayAction
     data class SetSteps(val steps: Long) : TodayAction
     data object SyncHealthConnect : TodayAction
+    data object RefreshOnResume : TodayAction
     data class OnHealthPermissionsResult(val granted: Set<String>) : TodayAction
     data class ToggleTask(val taskId: Long) : TodayAction
     data class IncrementTask(val taskId: Long, val delta: Double) : TodayAction
@@ -164,6 +165,7 @@ class TodayViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _selectedDate = MutableStateFlow(LocalDate.now())
+    private var lastAutoToday: LocalDate = _selectedDate.value
     private val _filterTab = MutableStateFlow(TaskFilterTab.TOUT)
     private val _sheetState = MutableStateFlow<TodaySheetState>(TodaySheetState.None)
     private val _dismissedProgressionIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -209,13 +211,28 @@ class TodayViewModel @Inject constructor(
         }
     }
 
+    private val healthCombinedFlow = combine(
+        configStore.healthDailyMap,
+        configStore.healthActivity,
+        configStore.workoutLogs
+    ) { healthMap, healthMeta, workoutLogs ->
+        Triple(healthMap, healthMeta, workoutLogs)
+    }
+
     private val todayHeavyFlow = combine(
         dayDataFlow,
         repository.observeProfile(),
         repository.observeAllFoods(),
         _dismissedProgressionIds,
-        combine(configStore.healthActivity, configStore.workoutLogs) { health, logs -> health to logs }
-    ) { day, profile, foods, dismissedIds, (health, workoutLogs) ->
+        healthCombinedFlow
+    ) { day, profile, foods, dismissedIds, (healthMap, healthMeta, workoutLogs) ->
+        val today = LocalDate.now()
+        val health = configStore.resolveHealthForDate(
+            map = healthMap,
+            fallbackMeta = healthMeta,
+            date = day.date,
+            today = today
+        )
         val isRestDay = day.override?.isRestDay == true
         val workoutKcalForDate = workoutLogs
             .filter { it.dateEpochDay == day.date.toEpochDay() }
@@ -310,7 +327,13 @@ class TodayViewModel @Inject constructor(
 
     fun onAction(action: TodayAction) {
         when (action) {
-            is TodayAction.SelectDate -> _selectedDate.value = action.date
+            is TodayAction.SelectDate -> {
+                _selectedDate.value = action.date
+                val today = LocalDate.now()
+                if (!action.date.isAfter(today) && !action.date.isBefore(today.minusDays(30))) {
+                    viewModelScope.launch { healthConnectManager.refreshDateActivity(action.date) }
+                }
+            }
             is TodayAction.SelectFilter -> _filterTab.value = action.filter
             is TodayAction.OpenSheet -> _sheetState.value = action.sheet
             TodayAction.CloseSheet -> _sheetState.value = TodaySheetState.None
@@ -318,13 +341,37 @@ class TodayViewModel @Inject constructor(
                 repository.addWaterIntake(_selectedDate.value, action.deltaMl, action.bottleName)
             }
             is TodayAction.AdjustSteps -> {
-                configStore.adjustTodayManualSteps(action.deltaSteps)
+                val targetDate = _selectedDate.value
+                if (targetDate.isAfter(LocalDate.now())) {
+                    viewModelScope.launch {
+                        _events.send(TodayEvent.ShowMessage("Journée future : les pas ne peuvent pas encore être ajoutés."))
+                    }
+                } else {
+                    configStore.adjustManualStepsForDate(targetDate, action.deltaSteps)
+                }
             }
             is TodayAction.SetSteps -> {
-                configStore.setTodayManualSteps(action.steps)
+                val targetDate = _selectedDate.value
+                if (targetDate.isAfter(LocalDate.now())) {
+                    viewModelScope.launch {
+                        _events.send(TodayEvent.ShowMessage("Journée future : les pas ne peuvent pas encore être saisis."))
+                    }
+                } else {
+                    configStore.setManualStepsForDate(targetDate, action.steps)
+                }
             }
             TodayAction.SyncHealthConnect -> viewModelScope.launch {
-                val res = healthConnectManager.refreshTodayActivity()
+                val targetDate = _selectedDate.value
+                val today = LocalDate.now()
+                if (targetDate.isAfter(today)) {
+                    _events.send(TodayEvent.ShowMessage("Journée future : aucun pas à synchroniser."))
+                    return@launch
+                }
+                val res = if (targetDate == today) {
+                    healthConnectManager.refreshRecentDays(daysBack = 7)
+                } else {
+                    healthConnectManager.refreshDateActivity(targetDate)
+                }
                 val msg = when {
                     !res.sdkAvailable -> "Health Connect non disponible — ajoutez vos pas manuellement ci-dessus."
                     !res.permissionsGranted -> "Autorisez Health Connect pour synchroniser automatiquement vos pas."
@@ -332,8 +379,24 @@ class TodayViewModel @Inject constructor(
                 }
                 _events.send(TodayEvent.ShowMessage(msg))
             }
+            TodayAction.RefreshOnResume -> {
+                val nowToday = LocalDate.now()
+                if (nowToday != lastAutoToday) {
+                    if (_selectedDate.value == lastAutoToday) {
+                        _selectedDate.value = nowToday
+                    }
+                    lastAutoToday = nowToday
+                }
+                viewModelScope.launch {
+                    healthConnectManager.refreshRecentDays(daysBack = 7)
+                }
+            }
             is TodayAction.OnHealthPermissionsResult -> viewModelScope.launch {
-                healthConnectManager.refreshTodayActivity()
+                val targetDate = _selectedDate.value
+                healthConnectManager.refreshRecentDays(daysBack = 7)
+                if (targetDate.isBefore(LocalDate.now().minusDays(6))) {
+                    healthConnectManager.refreshDateActivity(targetDate)
+                }
             }
             is TodayAction.ToggleTask -> viewModelScope.launch {
                 repository.toggleTaskCompleted(action.taskId)

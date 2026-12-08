@@ -151,20 +151,32 @@ class ProfileViewModel @Inject constructor(
         UpdaterInput(cfg, rem, check, dl, syncing)
     }
 
+    private val profileHealthFlow = combine(
+        configStore.healthDailyMap,
+        configStore.healthActivity
+    ) { healthMap, healthMeta -> healthMap to healthMeta }
+
     private val computedProfileSummaryFlow = combine(
         analyticsFlow,
         _selectedPeriodDays,
-        configStore.healthActivity,
+        profileHealthFlow,
         _isUnlockedSession
-    ) { analytics, periodDays, health, unlocked ->
-        val todayRest = analytics.overrides.firstOrNull { it.dateEpochDay == LocalDate.now().toEpochDay() }?.isRestDay == true
+    ) { analytics, periodDays, (healthMap, healthMeta), unlocked ->
+        val today = LocalDate.now()
+        val health = configStore.resolveHealthForDate(
+            map = healthMap,
+            fallbackMeta = healthMeta,
+            date = today,
+            today = today
+        )
+        val todayRest = analytics.overrides.firstOrNull { it.dateEpochDay == today.toEpochDay() }?.isRestDay == true
         val targets = NutritionCalculator.calculateDailyTargets(
             profile = analytics.profile,
             isRestDay = todayRest,
             extraActiveKcal = health.activeKcal
         )
         val summary = AnalyticsCalculator.computePeriodSummary(
-            endDate = LocalDate.now(),
+            endDate = today,
             periodDays = periodDays,
             currentProfileWeightKg = analytics.profile.weightKg,
             targets = targets,

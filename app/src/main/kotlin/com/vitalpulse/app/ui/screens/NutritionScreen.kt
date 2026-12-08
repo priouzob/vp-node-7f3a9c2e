@@ -100,6 +100,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vitalpulse.app.domain.calculator.MealComboCalculator
 import com.vitalpulse.app.domain.calculator.NumberFormatters
@@ -153,6 +154,11 @@ fun NutritionScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LifecycleResumeEffect(Unit) {
+        viewModel.onAction(NutritionAction.RefreshOnResume)
+        onPauseOrDispose {}
+    }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { ev ->
@@ -360,8 +366,16 @@ fun NutritionScreenContent(
                                     style = MaterialTheme.typography.headlineSmall,
                                     color = PulseOrange
                                 )
+                                val stepsNote = if (!state.selectedDate.isAfter(today) &&
+                                    (state.healthActivity.steps > 0L || state.healthActivity.activeKcal > 0)
+                                ) {
+                                    "${NumberFormatters.formatPercent(state.percentages.kcalPct)} · " +
+                                        "inclut +${state.healthActivity.activeKcal} kcal (${state.healthActivity.steps} pas)"
+                                } else {
+                                    "${NumberFormatters.formatPercent(state.percentages.kcalPct)} · Touchez un nutriment pour le compléter"
+                                }
                                 Text(
-                                    text = "${NumberFormatters.formatPercent(state.percentages.kcalPct)} · Touchez un nutriment pour le compléter",
+                                    text = stepsNote,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

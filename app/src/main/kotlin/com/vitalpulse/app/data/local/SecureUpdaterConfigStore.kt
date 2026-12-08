@@ -39,7 +39,11 @@ class SecureUpdaterConfigStore @Inject constructor(
     private val _reminderSettings = MutableStateFlow(readReminderSettings())
     val reminderSettings: StateFlow<ReminderSettings> = _reminderSettings.asStateFlow()
 
-    private val _healthActivity = MutableStateFlow(readHealthActivity())
+    private val healthWriteLock = Any()
+    private val _healthDailyMap = MutableStateFlow(readInitialHealthDailyMap())
+    val healthDailyMap: StateFlow<Map<Long, HealthDailyActivity>> = _healthDailyMap.asStateFlow()
+
+    private val _healthActivity = MutableStateFlow(resolveHealthForDate(_healthDailyMap.value, readHealthMeta(), LocalDate.now()))
     val healthActivity: StateFlow<HealthDailyActivity> = _healthActivity.asStateFlow()
 
     private val _shoppingExclusions = MutableStateFlow(readShoppingExclusions())
@@ -233,43 +237,164 @@ class SecureUpdaterConfigStore @Inject constructor(
         return raw.split("|").map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
     }
 
-    fun recordHealthActivity(activity: HealthDailyActivity, epochDay: Long = LocalDate.now().toEpochDay()) {
-        prefs.edit()
-            .putLong(KEY_HEALTH_EPOCH_DAY, epochDay)
-            .putLong(KEY_HEALTH_STEPS, activity.steps.coerceAtLeast(0L))
-            .putInt(KEY_HEALTH_ACTIVE_KCAL, activity.activeKcal.coerceAtLeast(0))
-            .putLong(KEY_HEALTH_LAST_SYNC_MS, activity.lastSyncMillis)
-            .putBoolean(KEY_HEALTH_SDK_AVAIL, activity.sdkAvailable)
-            .putBoolean(KEY_HEALTH_PERMS_GRANTED, activity.permissionsGranted)
-            .apply()
-        _healthActivity.value = activity
-    }
-
-    fun getCurrentTodayActivity(): HealthDailyActivity = readHealthActivity().also {
-        _healthActivity.value = it
-    }
-
-    fun adjustTodayManualSteps(delta: Long): HealthDailyActivity {
-        val current = readHealthActivity()
-        return setTodayManualSteps(current.steps + delta)
-    }
-
-    fun setTodayManualSteps(steps: Long): HealthDailyActivity {
-        val current = readHealthActivity()
-        val safeSteps = steps.coerceIn(0L, 100_000L)
-        val estimatedKcal = ((safeSteps / 1000.0) * 40.0).roundToInt()
-        val updatedKcal = if (current.permissionsGranted) {
-            maxOf(current.activeKcal, estimatedKcal)
-        } else {
-            estimatedKcal
+    fun saveHealthPermissionsMeta(sdkAvailable: Boolean, permissionsGranted: Boolean) {
+        synchronized(healthWriteLock) {
+            prefs.edit()
+                .putBoolean(KEY_HEALTH_SDK_AVAIL, sdkAvailable)
+                .putBoolean(KEY_HEALTH_PERMS_GRANTED, permissionsGranted)
+                .apply()
+            val updatedMap = _healthDailyMap.value.mapValues { (_, entry) ->
+                entry.copy(sdkAvailable = sdkAvailable, permissionsGranted = permissionsGranted)
+            }
+            _healthDailyMap.value = updatedMap
+            _healthActivity.value = getActivityForDate(LocalDate.now())
         }
-        val updated = current.copy(
-            steps = safeSteps,
-            activeKcal = updatedKcal,
-            lastSyncMillis = System.currentTimeMillis()
+    }
+
+    fun recordHealthActivity(activity: HealthDailyActivity, epochDay: Long = LocalDate.now().toEpochDay()) {
+        synchronized(healthWriteLock) {
+            val today = LocalDate.now()
+            val todayEpoch = today.toEpochDay()
+            prefs.edit()
+                .putBoolean(KEY_HEALTH_SDK_AVAIL, activity.sdkAvailable)
+                .putBoolean(KEY_HEALTH_PERMS_GRANTED, activity.permissionsGranted)
+                .apply()
+            if (epochDay <= todayEpoch) {
+                val safeEntry = activity.copy(
+                    steps = activity.steps.coerceAtLeast(0L),
+                    activeKcal = activity.activeKcal.coerceAtLeast(0)
+                )
+                val minKeepEpoch = today.minusDays(90).toEpochDay()
+                val nextMap = _healthDailyMap.value
+                    .filterKeys { it in minKeepEpoch..todayEpoch }
+                    .toMutableMap()
+                nextMap[epochDay] = safeEntry
+                persistHealthDailyMap(nextMap, todayEpoch)
+            }
+            _healthActivity.value = getActivityForDate(today, today)
+        }
+    }
+
+    fun getActivityForDate(date: LocalDate, today: LocalDate = LocalDate.now()): HealthDailyActivity {
+        val meta = readHealthMeta()
+        return resolveHealthForDate(_healthDailyMap.value, meta, date, today)
+    }
+
+    fun getCurrentTodayActivity(): HealthDailyActivity =
+        getActivityForDate(LocalDate.now()).also { _healthActivity.value = it }
+
+    fun adjustManualStepsForDate(
+        date: LocalDate,
+        delta: Long,
+        today: LocalDate = LocalDate.now()
+    ): HealthDailyActivity {
+        if (date.isAfter(today)) return getActivityForDate(date, today)
+        val current = getActivityForDate(date, today)
+        return setManualStepsForDate(date, current.steps + delta, today)
+    }
+
+    fun setManualStepsForDate(
+        date: LocalDate,
+        steps: Long,
+        today: LocalDate = LocalDate.now()
+    ): HealthDailyActivity {
+        if (date.isAfter(today)) return getActivityForDate(date, today)
+        synchronized(healthWriteLock) {
+            val current = getActivityForDate(date, today)
+            val safeSteps = steps.coerceIn(0L, 100_000L)
+            val estimatedKcal = ((safeSteps / 1000.0) * 40.0).roundToInt()
+            val updated = current.copy(
+                steps = safeSteps,
+                activeKcal = estimatedKcal,
+                lastSyncMillis = System.currentTimeMillis(),
+                isManualOverride = true
+            )
+            recordHealthActivity(updated, date.toEpochDay())
+            return updated
+        }
+    }
+
+    fun adjustTodayManualSteps(delta: Long): HealthDailyActivity =
+        adjustManualStepsForDate(LocalDate.now(), delta)
+
+    fun setTodayManualSteps(steps: Long): HealthDailyActivity =
+        setManualStepsForDate(LocalDate.now(), steps)
+
+    fun resolveHealthForDate(
+        map: Map<Long, HealthDailyActivity>,
+        fallbackMeta: HealthDailyActivity,
+        date: LocalDate,
+        today: LocalDate = LocalDate.now()
+    ): HealthDailyActivity {
+        if (date.isAfter(today)) {
+            return HealthDailyActivity(
+                steps = 0L,
+                activeKcal = 0,
+                lastSyncMillis = 0L,
+                sdkAvailable = fallbackMeta.sdkAvailable,
+                permissionsGranted = fallbackMeta.permissionsGranted
+            )
+        }
+        val stored = map[date.toEpochDay()] ?: return HealthDailyActivity(
+            sdkAvailable = fallbackMeta.sdkAvailable,
+            permissionsGranted = fallbackMeta.permissionsGranted
         )
-        recordHealthActivity(updated)
-        return updated
+        return stored.copy(
+            sdkAvailable = fallbackMeta.sdkAvailable,
+            permissionsGranted = fallbackMeta.permissionsGranted
+        )
+    }
+
+    private fun readHealthMeta(): HealthDailyActivity = HealthDailyActivity(
+        sdkAvailable = prefs.getBoolean(KEY_HEALTH_SDK_AVAIL, false),
+        permissionsGranted = prefs.getBoolean(KEY_HEALTH_PERMS_GRANTED, false)
+    )
+
+    private fun persistHealthDailyMap(nextMap: Map<Long, HealthDailyActivity>, todayEpoch: Long) {
+        val compact = nextMap.mapKeys { it.key.toString() }
+        val todayEntry = nextMap[todayEpoch]
+        prefs.edit().apply {
+            putString(KEY_HEALTH_DAILY_JSON, storeJson.encodeToString(compact))
+            if (todayEntry != null) {
+                putLong(KEY_HEALTH_EPOCH_DAY, todayEpoch)
+                putLong(KEY_HEALTH_STEPS, todayEntry.steps)
+                putInt(KEY_HEALTH_ACTIVE_KCAL, todayEntry.activeKcal)
+                putLong(KEY_HEALTH_LAST_SYNC_MS, todayEntry.lastSyncMillis)
+            }
+        }.apply()
+        _healthDailyMap.value = nextMap
+    }
+
+    private fun readInitialHealthDailyMap(): Map<Long, HealthDailyActivity> {
+        val todayEpoch = LocalDate.now().toEpochDay()
+        val meta = readHealthMeta()
+        val rawJson = prefs.getString(KEY_HEALTH_DAILY_JSON, null).orEmpty()
+        val parsed = if (rawJson.isNotBlank()) {
+            runCatching {
+                storeJson.decodeFromString<Map<String, HealthDailyActivity>>(rawJson)
+                    .mapNotNull { (k, v) -> k.toLongOrNull()?.let { day -> day to v } }
+                    .toMap()
+            }.getOrDefault(emptyMap())
+        } else {
+            emptyMap()
+        }
+        val legacyEpoch = prefs.getLong(KEY_HEALTH_EPOCH_DAY, -1L)
+        if (parsed.isEmpty() && legacyEpoch in 1L..todayEpoch) {
+            val legacySteps = prefs.getLong(KEY_HEALTH_STEPS, 0L)
+            val legacyKcal = prefs.getInt(KEY_HEALTH_ACTIVE_KCAL, 0)
+            if (legacySteps > 0L || legacyKcal > 0) {
+                return mapOf(
+                    legacyEpoch to HealthDailyActivity(
+                        steps = legacySteps,
+                        activeKcal = legacyKcal,
+                        lastSyncMillis = prefs.getLong(KEY_HEALTH_LAST_SYNC_MS, 0L),
+                        sdkAvailable = meta.sdkAvailable,
+                        permissionsGranted = meta.permissionsGranted
+                    )
+                )
+            }
+        }
+        return parsed.filterKeys { it <= todayEpoch }
     }
 
     fun getPatToken(): String {
@@ -411,19 +536,6 @@ class SecureUpdaterConfigStore @Inject constructor(
         eveningWrapUpHour = prefs.getInt(KEY_REM_EVENING_HOUR, 20)
     )
 
-    private fun readHealthActivity(): HealthDailyActivity {
-        val todayEpoch = LocalDate.now().toEpochDay()
-        val savedEpoch = prefs.getLong(KEY_HEALTH_EPOCH_DAY, -1L)
-        val sameDay = savedEpoch == todayEpoch
-        return HealthDailyActivity(
-            steps = if (sameDay) prefs.getLong(KEY_HEALTH_STEPS, 0L) else 0L,
-            activeKcal = if (sameDay) prefs.getInt(KEY_HEALTH_ACTIVE_KCAL, 0) else 0,
-            lastSyncMillis = if (sameDay) prefs.getLong(KEY_HEALTH_LAST_SYNC_MS, 0L) else 0L,
-            sdkAvailable = prefs.getBoolean(KEY_HEALTH_SDK_AVAIL, false),
-            permissionsGranted = prefs.getBoolean(KEY_HEALTH_PERMS_GRANTED, false)
-        )
-    }
-
     private fun createEncryptedPrefs(context: Context): SharedPreferences {
         return runCatching {
             val masterKey = MasterKey.Builder(context)
@@ -467,6 +579,7 @@ class SecureUpdaterConfigStore @Inject constructor(
         private const val KEY_HEALTH_LAST_SYNC_MS = "health_last_sync_ms"
         private const val KEY_HEALTH_SDK_AVAIL = "health_sdk_avail"
         private const val KEY_HEALTH_PERMS_GRANTED = "health_perms_granted"
+        private const val KEY_HEALTH_DAILY_JSON = "health_daily_json"
         private const val KEY_SHOPPING_EXCLUSIONS = "shopping_exclusions"
         private const val KEY_FRIDGE_INGREDIENTS = "fridge_ingredients"
         private const val KEY_FRIDGE_PANTRY_JSON = "fridge_pantry_json"

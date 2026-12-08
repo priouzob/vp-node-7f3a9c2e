@@ -3,6 +3,7 @@ package com.vitalpulse.app.ui.viewmodel
 import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vitalpulse.app.data.health.HealthConnectManager
 import com.vitalpulse.app.data.local.SecureUpdaterConfigStore
 import com.vitalpulse.app.data.repository.VitalPulseExtrasRepository
 import com.vitalpulse.app.data.repository.VitalPulseRepository
@@ -200,6 +201,7 @@ sealed interface NutritionAction {
     ) : NutritionAction
     data class AddMissingRecipeItemsToShopping(val names: List<String>) : NutritionAction
     data class AddWater(val deltaMl: Int, val bottleName: String? = null) : NutritionAction
+    data object RefreshOnResume : NutritionAction
 }
 
 sealed interface NutritionEvent {
@@ -212,10 +214,12 @@ class NutritionViewModel @Inject constructor(
     private val repository: VitalPulseRepository,
     private val extrasRepository: VitalPulseExtrasRepository,
     private val configStore: SecureUpdaterConfigStore,
-    private val mealPhotoAnalyzer: MealPhotoAnalyzer
+    private val mealPhotoAnalyzer: MealPhotoAnalyzer,
+    private val healthConnectManager: HealthConnectManager
 ) : ViewModel() {
 
     private val _selectedDate = MutableStateFlow(LocalDate.now())
+    private var lastAutoToday: LocalDate = _selectedDate.value
     private val _searchQuery = MutableStateFlow("")
     private val _selectedCategory = MutableStateFlow<FoodCategory?>(null)
     private val _remoteResults = MutableStateFlow<List<FoodItem>>(emptyList())
@@ -241,17 +245,23 @@ class NutritionViewModel @Inject constructor(
         repository.observeDayOverride(date)
     }
 
+    private val healthCombinedFlow = combine(
+        configStore.healthDailyMap,
+        configStore.healthActivity
+    ) { map, meta -> map to meta }
+
     private val extrasFlow = combine(
         overrideFlow,
         extrasRepository.observeShoppingItems(),
-        configStore.healthActivity,
+        healthCombinedFlow,
         configStore.shoppingExclusions,
         _shoppingDaysAhead
-    ) { dayOverride, shopping, health, exclusions, shoppingDays ->
+    ) { dayOverride, shopping, (healthMap, healthMeta), exclusions, shoppingDays ->
         NutritionExtrasBundle(
             isRestDay = dayOverride?.isRestDay == true,
             shoppingItems = shopping,
-            healthActivity = health,
+            healthMap = healthMap,
+            healthMeta = healthMeta,
             shoppingExclusions = exclusions,
             shoppingDaysAhead = shoppingDays
         )
@@ -287,11 +297,17 @@ class NutritionViewModel @Inject constructor(
         val foods = data.foods
         val combos = data.combos
 
+        val dayHealth = configStore.resolveHealthForDate(
+            map = extras.healthMap,
+            fallbackMeta = extras.healthMeta,
+            date = date,
+            today = LocalDate.now()
+        )
         val workoutKcalForDate = inputs.workoutLogs
             .filter { it.dateEpochDay == date.toEpochDay() }
             .sumOf { it.estimatedKcalBurned }
-        val effectiveExtraKcal = extras.healthActivity.activeKcal +
-            if (extras.healthActivity.activeKcal == 0) workoutKcalForDate else 0
+        val effectiveExtraKcal = dayHealth.activeKcal +
+            if (dayHealth.activeKcal == 0) workoutKcalForDate else 0
 
         val targets = NutritionCalculator.calculateDailyTargets(
             profile = profile,
@@ -345,6 +361,7 @@ class NutritionViewModel @Inject constructor(
             selectedNutrientFocus = inputs.nutrientFocus,
             nutrientSuggestions = focusSuggestions,
             extras = extras,
+            healthActivity = dayHealth,
             fridgeItems = inputs.fridgeItems,
             fridgeRecipes = fridgeRecipes
         )
@@ -429,7 +446,7 @@ class NutritionViewModel @Inject constructor(
             isRestDay = summary.extras.isRestDay,
             restDayCyclingActive = summary.profile.restDayCalorieCyclingEnabled &&
                 summary.profile.customCaloriesKcal == null,
-            healthActivity = summary.extras.healthActivity,
+            healthActivity = summary.healthActivity,
             searchQuery = searchState.search.query,
             selectedCategory = searchState.search.category,
             remoteResults = searchState.search.remote,
@@ -454,6 +471,7 @@ class NutritionViewModel @Inject constructor(
     fun onAction(action: NutritionAction) {
         when (action) {
             is NutritionAction.SelectDate,
+            NutritionAction.RefreshOnResume,
             is NutritionAction.SetSearchQuery,
             is NutritionAction.SelectCategory,
             is NutritionAction.OpenFoodPicker,
@@ -506,7 +524,23 @@ class NutritionViewModel @Inject constructor(
 
     private fun handleNavigationAndSheetAction(action: NutritionAction) {
         when (action) {
-            is NutritionAction.SelectDate -> _selectedDate.value = action.date
+            is NutritionAction.SelectDate -> {
+                _selectedDate.value = action.date
+                val today = LocalDate.now()
+                if (!action.date.isAfter(today) && !action.date.isBefore(today.minusDays(30))) {
+                    viewModelScope.launch { healthConnectManager.refreshDateActivity(action.date) }
+                }
+            }
+            NutritionAction.RefreshOnResume -> {
+                val nowToday = LocalDate.now()
+                if (nowToday != lastAutoToday) {
+                    if (_selectedDate.value == lastAutoToday) {
+                        _selectedDate.value = nowToday
+                    }
+                    lastAutoToday = nowToday
+                }
+                viewModelScope.launch { healthConnectManager.refreshRecentDays(daysBack = 7) }
+            }
             is NutritionAction.SetSearchQuery -> {
                 _searchQuery.value = action.query
                 _remoteError.value = null
@@ -978,7 +1012,8 @@ class NutritionViewModel @Inject constructor(
     private data class NutritionExtrasBundle(
         val isRestDay: Boolean,
         val shoppingItems: List<ShoppingItem>,
-        val healthActivity: HealthDailyActivity,
+        val healthMap: Map<Long, HealthDailyActivity>,
+        val healthMeta: HealthDailyActivity,
         val shoppingExclusions: List<String>,
         val shoppingDaysAhead: Int
     )
@@ -1003,6 +1038,7 @@ class NutritionViewModel @Inject constructor(
         val selectedNutrientFocus: NutrientFocus?,
         val nutrientSuggestions: List<MacroGapSuggestion>,
         val extras: NutritionExtrasBundle,
+        val healthActivity: HealthDailyActivity,
         val fridgeItems: List<FridgePantryItem>,
         val fridgeRecipes: List<FridgeRecipeSuggestion>
     )

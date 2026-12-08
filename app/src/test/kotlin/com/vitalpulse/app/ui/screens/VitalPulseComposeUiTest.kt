@@ -21,6 +21,7 @@ import com.vitalpulse.app.domain.model.FoodLogEntry
 import com.vitalpulse.app.domain.model.GoalCategory
 import com.vitalpulse.app.domain.model.GoalItem
 import com.vitalpulse.app.domain.model.GoalType
+import com.vitalpulse.app.domain.model.HealthDailyActivity
 import com.vitalpulse.app.domain.model.MacroGapSuggestion
 import com.vitalpulse.app.domain.model.MealSlot
 import com.vitalpulse.app.domain.model.NutritionPer100
@@ -370,5 +371,31 @@ class VitalPulseComposeUiTest {
         composeRule.onNode(verticalListMatcher).performScrollToNode(hasText("Boissons"))
         composeRule.onNodeWithText("Boissons").assertIsDisplayed()
         composeRule.onNodeWithText("Eau").assertIsDisplayed()
+    }
+
+    @Test
+    fun todayScreen_futureDateShowsZeroStepsAndDoesNotCarryOverPreviousDaySteps() {
+        val targets = NutritionCalculator.calculateDailyTargets(UserProfile())
+        val futureDate = LocalDate.now().plusDays(2)
+        composeRule.setContent {
+            VitalPulseTheme(darkTheme = true) {
+                TodayScreenContent(
+                    state = TodayUiState(
+                        isLoading = false,
+                        selectedDate = futureDate,
+                        targets = targets,
+                        healthActivity = HealthDailyActivity(steps = 4000L, activeKcal = 160)
+                    ),
+                    snackbarHostState = SnackbarHostState(),
+                    onAction = {},
+                    onNavigateToNutrition = {},
+                    onNavigateToProfileUpdates = {}
+                )
+            }
+        }
+
+        composeRule.onNode(verticalListMatcher).performScrollToNode(hasText("0 / 10000 pas (0 %)"))
+        composeRule.onNodeWithText("0 / 10000 pas (0 %)").assertIsDisplayed()
+        composeRule.onNodeWithText("Journée à venir — compteur à 0 pas, aucun report des jours précédents").assertIsDisplayed()
     }
 }

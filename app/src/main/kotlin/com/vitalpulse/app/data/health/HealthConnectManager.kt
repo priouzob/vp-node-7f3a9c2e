@@ -43,37 +43,67 @@ class HealthConnectManager @Inject constructor(
         }.getOrDefault(false)
     }
 
-    suspend fun refreshTodayActivity(): HealthDailyActivity {
-        val existing = configStore.getCurrentTodayActivity()
-        val available = isAvailable()
-        if (!available) {
-            val unavailable = existing.copy(sdkAvailable = false, permissionsGranted = false)
-            configStore.recordHealthActivity(unavailable)
-            return unavailable
+    suspend fun refreshTodayActivity(): HealthDailyActivity = refreshRecentDays(daysBack = 7)
+
+    suspend fun refreshRecentDays(daysBack: Int = 7): HealthDailyActivity {
+        val client = resolveReadyClient()
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        if (client == null) {
+            return configStore.getActivityForDate(today, today)
         }
-        val client = getClientOrNull() ?: run {
-            val unavailable = existing.copy(sdkAvailable = false, permissionsGranted = false)
-            configStore.recordHealthActivity(unavailable)
-            return unavailable
+        val now = Instant.now()
+        var todayResult = configStore.getActivityForDate(today, today)
+        for (offset in 0 until daysBack.coerceIn(1, 30)) {
+            val targetDate = today.minusDays(offset.toLong())
+            val synced = queryAndStoreDate(client, targetDate, today, zone, now)
+            if (offset == 0) {
+                todayResult = synced
+            }
+        }
+        return todayResult
+    }
+
+    suspend fun refreshDateActivity(date: LocalDate): HealthDailyActivity {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        if (date.isAfter(today)) {
+            return configStore.getActivityForDate(date, today)
+        }
+        val client = resolveReadyClient() ?: return configStore.getActivityForDate(date, today)
+        return queryAndStoreDate(client, date, today, zone, Instant.now())
+    }
+
+    private suspend fun resolveReadyClient(): HealthConnectClient? {
+        if (!isAvailable()) {
+            configStore.saveHealthPermissionsMeta(sdkAvailable = false, permissionsGranted = false)
+            return null
+        }
+        val client = getClientOrNull()
+        if (client == null) {
+            configStore.saveHealthPermissionsMeta(sdkAvailable = false, permissionsGranted = false)
+            return null
         }
         val granted = runCatching {
             val perms = client.permissionController.getGrantedPermissions()
             requiredPermissions.all { it in perms }
         }.getOrDefault(false)
+        configStore.saveHealthPermissionsMeta(sdkAvailable = true, permissionsGranted = granted)
+        return if (granted) client else null
+    }
 
-        if (!granted) {
-            val state = existing.copy(
-                sdkAvailable = true,
-                permissionsGranted = false
-            )
-            configStore.recordHealthActivity(state)
-            return state
-        }
-
-        val zone = ZoneId.systemDefault()
-        val today = LocalDate.now(zone)
-        val start = today.atStartOfDay(zone).toInstant()
-        val end = Instant.now()
+    private suspend fun queryAndStoreDate(
+        client: HealthConnectClient,
+        date: LocalDate,
+        today: LocalDate,
+        zone: ZoneId,
+        now: Instant
+    ): HealthDailyActivity {
+        val existing = configStore.getActivityForDate(date, today)
+        val start = date.atStartOfDay(zone).toInstant()
+        val rawEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
+        val end = if (date == today && now.isAfter(start) && now.isBefore(rawEnd)) now else rawEnd
+        if (!end.isAfter(start)) return existing
 
         val result = runCatching {
             val aggregate = client.aggregate(
@@ -86,17 +116,31 @@ class HealthConnectManager @Inject constructor(
                     timeRangeFilter = TimeRangeFilter.between(start, end)
                 )
             )
-            val steps = aggregate[StepsRecord.COUNT_TOTAL] ?: 0L
-            val activeEnergyKcal = aggregate[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]
+            val hcSteps = (aggregate[StepsRecord.COUNT_TOTAL] ?: 0L).coerceAtLeast(0L)
+            val rawHcKcal = aggregate[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]
                 ?.inKilocalories
                 ?.roundToInt()
-                ?: estimateActiveKcalFromSteps(steps)
+                ?.coerceAtLeast(0)
+            val hcKcal = rawHcKcal?.takeIf { it > 0 } ?: estimateActiveKcalFromSteps(hcSteps)
+
+            val resolvedSteps = if (existing.isManualOverride) {
+                maxOf(hcSteps, existing.steps)
+            } else {
+                hcSteps
+            }
+            val resolvedKcal = if (existing.isManualOverride) {
+                maxOf(hcKcal, estimateActiveKcalFromSteps(resolvedSteps))
+            } else {
+                hcKcal
+            }
+
             HealthDailyActivity(
-                steps = maxOf(steps.coerceAtLeast(0L), existing.steps),
-                activeKcal = maxOf(activeEnergyKcal.coerceAtLeast(0), existing.activeKcal),
+                steps = resolvedSteps,
+                activeKcal = resolvedKcal,
                 lastSyncMillis = System.currentTimeMillis(),
                 sdkAvailable = true,
-                permissionsGranted = true
+                permissionsGranted = true,
+                isManualOverride = existing.isManualOverride && existing.steps > hcSteps
             )
         }.getOrElse {
             existing.copy(
@@ -105,7 +149,7 @@ class HealthConnectManager @Inject constructor(
                 lastSyncMillis = System.currentTimeMillis()
             )
         }
-        configStore.recordHealthActivity(result, today.toEpochDay())
+        configStore.recordHealthActivity(result, date.toEpochDay())
         return result
     }
 

@@ -71,7 +71,8 @@ data class HealthDailyActivity(
     val activeKcal: Int = 0,
     val lastSyncMillis: Long = 0L,
     val sdkAvailable: Boolean = false,
-    val permissionsGranted: Boolean = false
+    val permissionsGranted: Boolean = false,
+    val isManualOverride: Boolean = false
 )
 
 @Serializable

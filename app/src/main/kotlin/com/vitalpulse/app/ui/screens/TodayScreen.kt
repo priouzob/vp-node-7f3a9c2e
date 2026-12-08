@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vitalpulse.app.ui.components.AdaptiveTaskCard
 import com.vitalpulse.app.ui.components.CalorieHeroCard
@@ -84,6 +85,11 @@ fun TodayScreen(
         contract = PermissionController.createRequestPermissionResultContract()
     ) { granted ->
         viewModel.onAction(TodayAction.OnHealthPermissionsResult(granted))
+    }
+
+    LifecycleResumeEffect(Unit) {
+        viewModel.onAction(TodayAction.RefreshOnResume)
+        onPauseOrDispose {}
     }
 
     LaunchedEffect(Unit) {
@@ -265,7 +271,7 @@ fun TodayScreenContent(
                         if (isRestDay) "Repos (${state.profile.restDayKcalDeltaPct}%)"
                         else "Sport (+${state.profile.trainingDayKcalDeltaPct}%)"
                     } else null
-                    val healthTag = if (state.healthActivity.steps > 0L) {
+                    val healthTag = if (!state.selectedDate.isAfter(today) && state.healthActivity.steps > 0L) {
                         "${state.healthActivity.steps} pas · +${state.healthActivity.activeKcal} kcal"
                     } else null
                     CalorieHeroCard(
@@ -294,7 +300,8 @@ fun TodayScreenContent(
                         healthActivity = state.healthActivity,
                         onAdjustSteps = { onAction(TodayAction.AdjustSteps(it)) },
                         onSetSteps = { onAction(TodayAction.SetSteps(it)) },
-                        onSyncOrConnectHealth = onRequestHealthSync
+                        onSyncOrConnectHealth = onRequestHealthSync,
+                        selectedDate = state.selectedDate
                     )
                 }
 
